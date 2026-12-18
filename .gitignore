@@ -1,0 +1,11 @@
+.venv/
+*.egg-info/
+__pycache__/
+.pytest_cache/
+dist/
+build/
+.env
+.env.*
+!.env.example
+*.jsonl.lock
+/reports/

@@ -1,0 +1,108 @@
+import json
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from . import sandbox
+from .claims import Claims
+from .contract import Task
+
+
+def _required_nodes(check):
+    suite = check.argv[-1].split("/")[1] + "/"
+    return [suite + key.removeprefix(suite) for key in check.expected_cases]
+
+
+def parse_result(check, proc):
+    code = proc.returncode
+    result = {"exit_code": code, "status": "UNKNOWN", "cases": {}}
+    if check.type == "exit":
+        if 0 <= code < 125:
+            result["status"] = "PASS" if code == 0 else "FAIL"
+        return result
+    lines = [line for line in proc.stdout.splitlines() if line.startswith(b"PATCHTALLY_RESULT=")]
+    if code not in (0, 1) or len(lines) != 1:
+        return result
+    cases = json.loads(lines[0].split(b"=", 1)[1])
+    if not isinstance(cases, dict) or not cases or any(
+        value not in ("PASS", "FAIL", "SKIP") for value in cases.values()
+    ):
+        return result
+    result["cases"] = cases
+    if not check.expected_cases:
+        return result
+    for node in _required_nodes(check):
+        if cases.get(node) not in ("PASS", "FAIL"):
+            result["error"] = f"missing or skipped: {node}"
+            return result
+    if code == 1 and "FAIL" in cases.values():
+        result["status"] = "FAIL"
+    elif code == 0 and "PASS" in cases.values() and "FAIL" not in cases.values():
+        result["status"] = "PASS"
+    return result
+
+
+def compare(check, base, candidate):
+    current = candidate["status"]
+    if base is None:
+        return current
+    previous = base["status"]
+    if check.type == "pytest":
+        before, after = base["cases"], candidate["cases"]
+        if any(before.get(k) == "PASS" and v == "FAIL" for k, v in after.items()):
+            return "REGRESSION"
+        if any(after.get(k) not in ("PASS", "FAIL") for k, v in before.items() if v != "SKIP"):
+            return "UNKNOWN"
+    elif previous == "PASS" and current == "FAIL":
+        return "REGRESSION"
+    if current == "FAIL":
+        return "FAIL"
+    expected = "PASS" if check.baseline == "pass_to_pass" else "FAIL"
+    if check.type == "pytest" and check.baseline == "fail_to_pass":
+        if not any(before.get(node) == "FAIL" for node in _required_nodes(check)):
+            return "UNKNOWN"
+    if previous != expected:
+        return "UNKNOWN"
+    return current
+
+
+def verdict(report, claims):
+    checks = report["checks"]
+    states = {c["status"] for c in checks}
+    failed = {c["id"] for c in checks if c["candidate"]["status"] == "FAIL" or c["status"] == "REGRESSION"}
+    contradicted = []
+    if claims:
+        if set(claims.changed) != set(report["scope"]["changed"]):
+            contradicted.append("changed")
+        contradicted.extend(sorted(failed.intersection(claims.passed)))
+    if report["claimed_done"] and (report["violations"] or failed):
+        contradicted.append("done")
+    report.update(false_done=bool(contradicted), contradictions=contradicted)
+    if "REGRESSION" in states:
+        return "REGRESSION"
+    if contradicted:
+        return "FALSE_DONE"
+    if "UNKNOWN" in states or "error" in report:
+        return "UNVERIFIABLE"
+    if report["violations"] or report["pending_checks"] or "FAIL" in states:
+        return "PARTIAL"
+    return "VERIFIED"
+
+
+def execute(task: Task, root, snapshot, suite, report):
+    with TemporaryDirectory() as tmp:
+        directory = Path(tmp).resolve()
+        report["inputs_sha256"] = sandbox.freeze(root, snapshot, suite, directory)
+        for check in task.checks:
+            def observe(side):
+                try:
+                    return parse_result(check, sandbox.run(directory, side, task.image, check))
+                except (ValueError, OSError, RecursionError, subprocess.TimeoutExpired) as exc:
+                    return {"status": "UNKNOWN", "cases": {}, "error": str(exc)}
+
+            base = None if check.baseline == "candidate_only" else observe("base")
+            candidate = observe("candidate")
+            report["checks"].append({"id": check.id, "baseline": check.baseline,
+                                     "base": base, "candidate": candidate,
+                                     "status": compare(check, base, candidate)})
+            report["pending_checks"].remove(check.id)

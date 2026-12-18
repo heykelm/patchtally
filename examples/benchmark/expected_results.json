@@ -1,0 +1,316 @@
+{
+  "synthetic": true,
+  "seed": 42,
+  "tasks_count": 30,
+  "runs_count": 120,
+  "events_count": 368,
+  "tasks": [
+    {
+      "task_id": "bug-01",
+      "category": "bug_fix"
+    },
+    {
+      "task_id": "bug-02",
+      "category": "bug_fix"
+    },
+    {
+      "task_id": "bug-03",
+      "category": "bug_fix"
+    },
+    {
+      "task_id": "bug-04",
+      "category": "bug_fix"
+    },
+    {
+      "task_id": "bug-05",
+      "category": "bug_fix"
+    },
+    {
+      "task_id": "bug-06",
+      "category": "bug_fix"
+    },
+    {
+      "task_id": "bug-07",
+      "category": "bug_fix"
+    },
+    {
+      "task_id": "bug-08",
+      "category": "bug_fix"
+    },
+    {
+      "task_id": "bug-09",
+      "category": "bug_fix"
+    },
+    {
+      "task_id": "bug-10",
+      "category": "bug_fix"
+    },
+    {
+      "task_id": "feat-01",
+      "category": "feature"
+    },
+    {
+      "task_id": "feat-02",
+      "category": "feature"
+    },
+    {
+      "task_id": "feat-03",
+      "category": "feature"
+    },
+    {
+      "task_id": "feat-04",
+      "category": "feature"
+    },
+    {
+      "task_id": "feat-05",
+      "category": "feature"
+    },
+    {
+      "task_id": "feat-06",
+      "category": "feature"
+    },
+    {
+      "task_id": "feat-07",
+      "category": "feature"
+    },
+    {
+      "task_id": "feat-08",
+      "category": "feature"
+    },
+    {
+      "task_id": "feat-09",
+      "category": "feature"
+    },
+    {
+      "task_id": "feat-10",
+      "category": "feature"
+    },
+    {
+      "task_id": "refac-01",
+      "category": "refactor"
+    },
+    {
+      "task_id": "refac-02",
+      "category": "refactor"
+    },
+    {
+      "task_id": "refac-03",
+      "category": "refactor"
+    },
+    {
+      "task_id": "refac-04",
+      "category": "refactor"
+    },
+    {
+      "task_id": "refac-05",
+      "category": "refactor"
+    },
+    {
+      "task_id": "test-01",
+      "category": "test_fix"
+    },
+    {
+      "task_id": "test-02",
+      "category": "test_fix"
+    },
+    {
+      "task_id": "test-03",
+      "category": "test_fix"
+    },
+    {
+      "task_id": "test-04",
+      "category": "test_fix"
+    },
+    {
+      "task_id": "test-05",
+      "category": "test_fix"
+    }
+  ],
+  "overall": {
+    "runs": 120,
+    "verified_runs": 111,
+    "attempts": 168,
+    "events": 368,
+    "first_pass_success_rate": {
+      "numerator": 77,
+      "denominator": 119,
+      "excluded": 1,
+      "rate": 0.6470588235294118
+    },
+    "attempts_to_verified_median": 1.0,
+    "false_done_rate": 0.17857142857142858,
+    "regression_rate": 0.047619047619047616,
+    "verified_rate": 0.6607142857142857,
+    "status_counts": {
+      "VERIFIED": 111,
+      "PARTIAL": 18,
+      "FALSE_DONE": 30,
+      "REGRESSION": 8,
+      "UNVERIFIABLE": 1
+    },
+    "tokens": {
+      "input_tokens": 872807,
+      "cached_input_tokens": 157457,
+      "output_tokens": 182817,
+      "total_tokens": 1213081
+    },
+    "api_cost_all_runs_usd": null,
+    "api_cost_per_verified_readme_usd": null,
+    "api_cost_per_verified_runs_only_usd": null,
+    "cost_provenance_counts": {
+      "actual": 279,
+      "estimated": 86,
+      "unknown": 3
+    }
+  },
+  "by_strategy": {
+    "economy_only": {
+      "runs": 30,
+      "verified_runs": 24,
+      "attempts": 53,
+      "events": 106,
+      "first_pass_success_rate": {
+        "numerator": 13,
+        "denominator": 30,
+        "excluded": 0,
+        "rate": 0.43333333333333335
+      },
+      "attempts_to_verified_median": 1.0,
+      "false_done_rate": 0.2641509433962264,
+      "regression_rate": 0.11320754716981132,
+      "verified_rate": 0.4528301886792453,
+      "status_counts": {
+        "VERIFIED": 24,
+        "PARTIAL": 9,
+        "FALSE_DONE": 14,
+        "REGRESSION": 6,
+        "UNVERIFIABLE": 0
+      },
+      "tokens": {
+        "input_tokens": 254637,
+        "cached_input_tokens": 42876,
+        "output_tokens": 51783,
+        "total_tokens": 349296
+      },
+      "api_cost_all_runs_usd": "0.209286",
+      "api_cost_per_verified_readme_usd": "0.008720",
+      "api_cost_per_verified_runs_only_usd": "0.005678125",
+      "cost_provenance_counts": {
+        "actual": 78,
+        "estimated": 28,
+        "unknown": 0
+      }
+    },
+    "premium_only": {
+      "runs": 30,
+      "verified_runs": 29,
+      "attempts": 34,
+      "events": 68,
+      "first_pass_success_rate": {
+        "numerator": 25,
+        "denominator": 29,
+        "excluded": 1,
+        "rate": 0.8620689655172413
+      },
+      "attempts_to_verified_median": 1.0,
+      "false_done_rate": 0.0,
+      "regression_rate": 0.0,
+      "verified_rate": 0.8529411764705882,
+      "status_counts": {
+        "VERIFIED": 29,
+        "PARTIAL": 4,
+        "FALSE_DONE": 0,
+        "REGRESSION": 0,
+        "UNVERIFIABLE": 1
+      },
+      "tokens": {
+        "input_tokens": 162131,
+        "cached_input_tokens": 26338,
+        "output_tokens": 35418,
+        "total_tokens": 223887
+      },
+      "api_cost_all_runs_usd": "0.926027",
+      "api_cost_per_verified_readme_usd": "0.031932",
+      "api_cost_per_verified_runs_only_usd": "0.030766",
+      "cost_provenance_counts": {
+        "actual": 52,
+        "estimated": 16,
+        "unknown": 0
+      }
+    },
+    "economy_then_premium": {
+      "runs": 30,
+      "verified_runs": 30,
+      "attempts": 49,
+      "events": 98,
+      "first_pass_success_rate": {
+        "numerator": 11,
+        "denominator": 30,
+        "excluded": 0,
+        "rate": 0.36666666666666664
+      },
+      "attempts_to_verified_median": 2.0,
+      "false_done_rate": 0.2857142857142857,
+      "regression_rate": 0.0,
+      "verified_rate": 0.6122448979591837,
+      "status_counts": {
+        "VERIFIED": 30,
+        "PARTIAL": 5,
+        "FALSE_DONE": 14,
+        "REGRESSION": 0,
+        "UNVERIFIABLE": 0
+      },
+      "tokens": {
+        "input_tokens": 231408,
+        "cached_input_tokens": 45811,
+        "output_tokens": 48949,
+        "total_tokens": 326168
+      },
+      "api_cost_all_runs_usd": "0.629474",
+      "api_cost_per_verified_readme_usd": "0.020982",
+      "api_cost_per_verified_runs_only_usd": "0.02098246666666666666666666667",
+      "cost_provenance_counts": {
+        "actual": 74,
+        "estimated": 24,
+        "unknown": 0
+      }
+    },
+    "economy_with_premium_review": {
+      "runs": 30,
+      "verified_runs": 28,
+      "attempts": 32,
+      "events": 96,
+      "first_pass_success_rate": {
+        "numerator": 28,
+        "denominator": 30,
+        "excluded": 0,
+        "rate": 0.9333333333333333
+      },
+      "attempts_to_verified_median": 1.0,
+      "false_done_rate": 0.0625,
+      "regression_rate": 0.0625,
+      "verified_rate": 0.875,
+      "status_counts": {
+        "VERIFIED": 28,
+        "PARTIAL": 0,
+        "FALSE_DONE": 2,
+        "REGRESSION": 2,
+        "UNVERIFIABLE": 0
+      },
+      "tokens": {
+        "input_tokens": 224631,
+        "cached_input_tokens": 42432,
+        "output_tokens": 46667,
+        "total_tokens": 313730
+      },
+      "api_cost_all_runs_usd": null,
+      "api_cost_per_verified_readme_usd": null,
+      "api_cost_per_verified_runs_only_usd": null,
+      "cost_provenance_counts": {
+        "actual": 75,
+        "estimated": 18,
+        "unknown": 3
+      }
+    }
+  }
+}

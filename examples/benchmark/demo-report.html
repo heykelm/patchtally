@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PatchTally — Engineering Intelligence Report</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-muted: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --accent: #4f46e5;
+      --accent-soft: #eef2ff;
+      --success: #15803d;
+      --success-soft: #dcfce7;
+      --danger: #b91c1c;
+      --danger-soft: #fee2e2;
+      --warning: #b45309;
+      --warning-soft: #fef3c7;
+      --neutral: #475569;
+      --neutral-soft: #e2e8f0;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --radius: 10px;
+    }
+
+    @media screen {
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-muted: #1e293b;
+      --border: #273449;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #818cf8;
+      --accent-soft: #1e1b4b;
+      --success: #4ade80;
+      --success-soft: #052e16;
+      --danger: #f87171;
+      --danger-soft: #450a0a;
+      --warning: #fbbf24;
+      --warning-soft: #451a03;
+      --neutral: #94a3b8;
+      --neutral-soft: #1e293b;
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    }
+
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 28px 24px 48px;
+    }
+
+    header.topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 28px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sub {
+      color: var(--text-muted);
+      font-size: 13px;
+      margin: 0;
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--warning-soft);
+      color: var(--warning);
+      border: 1px solid currentColor;
+    }
+
+    .badge-ok {
+      background: var(--success-soft);
+      color: var(--success);
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn:hover {
+      background: var(--surface-muted);
+      border-color: var(--accent);
+    }
+
+    .btn:focus-visible, th[data-sort-key]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    section {
+      margin-bottom: 28px;
+    }
+
+    h2 {
+      margin: 0 0 14px;
+      font-size: 15px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .kpi-value {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 6px 0 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    th, td {
+      padding: 11px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    th {
+      background: var(--surface-muted);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    th[data-sort-key] {
+      cursor: pointer;
+      user-select: none;
+    }
+
+    th[data-sort-key]:hover {
+      color: var(--accent);
+    }
+
+    th .sort-ind {
+      margin-left: 4px;
+      font-size: 11px;
+      opacity: 0.7;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    tbody tr:hover {
+      background: var(--surface-muted);
+    }
+
+    .num {
+      text-align: right;
+    }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 16px;
+    }
+
+    @media (max-width: 600px) {
+      .charts-grid {
+        grid-template-columns: 1fr;
+      }
+      .container {
+        padding: 16px 14px 32px;
+      }
+    }
+
+    .chart-card h3 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .chart-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .verdict-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+
+    .verdict-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+
+    .pill-verified { background: var(--success-soft); color: var(--success); }
+    .pill-false_done, .pill-regression { background: var(--danger-soft); color: var(--danger); }
+    .pill-partial { background: var(--warning-soft); color: var(--warning); }
+    .pill-unverifiable { background: var(--neutral-soft); color: var(--neutral); }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+    }
+
+    ul.findings {
+      margin: 0;
+      padding-left: 18px;
+    }
+
+    ul.findings li {
+      margin-bottom: 8px;
+    }
+
+    .cost-rows {
+      display: grid;
+      gap: 10px;
+    }
+
+    .cost-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .cost-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    footer {
+      margin-top: 36px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 12px;
+    }
+
+    .tooltip {
+      position: fixed;
+      pointer-events: none;
+      z-index: 50;
+      background: var(--text);
+      color: var(--bg);
+      padding: 5px 9px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      transition: opacity 0.1s ease;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
+      }
+    }
+
+    .kpi-label { min-height: 3em; }
+    .card { min-width: 0; overflow-wrap: anywhere; }
+    @media screen and (max-width: 600px) {
+      .kpi-grid, .verdict-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+      .card { padding: 12px; }
+      .kpi-label { font-size: 11px; }
+      .kpi-value { font-size: 22px; }
+      .table-wrap { background: var(--surface); }
+      th:first-child, td:first-child {
+        position: sticky; left: 0; background: var(--surface); min-width: 124px; max-width: 128px;
+        white-space: normal; overflow-wrap: anywhere; border-right: 1px solid var(--border);
+      }
+      th, td { padding: 9px 10px; }
+      .chart-card { padding: 10px 6px; }
+      .chart-card h3 { margin-left: 6px; }
+      .two-col { grid-template-columns: minmax(0, 1fr); }
+      .chart-svg text { font-size: 13px; }
+      .cost-row { gap: 8px; }
+    }
+    @media print {
+      @page { size: A4; margin: 12mm; }
+      body { background: #ffffff; color: #0f172a; }
+      .no-print { display: none !important; }
+      * { print-color-adjust: exact; }
+      .container { padding: 0; }
+      .card, .table-wrap { box-shadow: none; break-inside: avoid; }
+      .card { padding: 9px; }
+      .table-wrap { overflow: visible; }
+      table { font-size: 10px; table-layout: fixed; }
+      th, td { white-space: normal; overflow-wrap: anywhere; padding: 5px 3px; }
+      th:first-child, td:first-child { width: 20%; }
+      .kpi-grid { grid-template-columns: repeat(3, 1fr); }
+      .charts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      section { margin-bottom: 14px; }
+      h2, h3 { break-after: avoid; }
+      section[aria-labelledby="model-heading"] { break-before: page; }
+      .verdict-grid { grid-template-columns: repeat(3, 1fr); }
+      .kpi-value { font-size: 19px; }
+      .two-col, .kpi-sub { font-size: 11px; }
+      footer { margin-top: 10px; padding-top: 4px; font-size: 10px; }
+      footer p { margin: 4px 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect width="36" height="36" rx="9" fill="#4f46e5"/>
+          <path d="M10 11V25M16 11V25M22 11V25M8 21L28 14" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        <div>
+          <h1>PatchTally</h1>
+          <p class="brand-sub">Engineering Intelligence Report</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="badge">Synthetic Data</span>
+        <button type="button" class="btn no-print" id="theme-toggle" aria-pressed="false">Dark mode</button>
+        <button type="button" class="btn no-print" id="print-btn">Print / Save PDF</button>
+      </div>
+    </header>
+
+    <section aria-labelledby="exec-heading"><h2 id="exec-heading">Executive Summary</h2><div class="kpi-grid"><div class="card"><div class="kpi-label">First Pass Success Rate</div><div class="kpi-value">64.7%</div><div class="kpi-sub">77 / 119 evaluable (1 excluded)</div></div>
+<div class="card"><div class="kpi-label">Final Success Rate</div><div class="kpi-value">92.5%</div><div class="kpi-sub">111 / 120 runs verified</div></div>
+<div class="card"><div class="kpi-label">Median Attempts to Verified</div><div class="kpi-value">1.0</div><div class="kpi-sub">Among verified runs</div></div>
+<div class="card"><div class="kpi-label">API Cost per Verified Run</div><div class="kpi-value">N/A</div><div class="kpi-sub">Cost data unavailable</div></div>
+<div class="card"><div class="kpi-label">Total Runs</div><div class="kpi-value">120</div><div class="kpi-sub">111 verified</div></div>
+<div class="card"><div class="kpi-label">Total Attempts</div><div class="kpi-value">168</div><div class="kpi-sub">1 213 081 total tokens</div></div></div></section>
+<section aria-labelledby="strat-heading"><h2 id="strat-heading">Strategy Comparison</h2><div class="table-wrap"><table data-sortable="true"><thead><tr><th class="" tabindex="0" aria-sort="none" data-sort-key="Strategy" data-sort-type="text">Strategy<span class="sort-ind" aria-hidden="true"></span></th><th class="num" tabindex="0" aria-sort="none" data-sort-key="Runs" data-sort-type="number">Runs<span class="sort-ind" aria-hidden="true"></span></th><th class="num" tabindex="0" aria-sort="none" data-sort-key="First Pass Rate" data-sort-type="number">First Pass Rate<span class="sort-ind" aria-hidden="true"></span></th><th class="num" tabindex="0" aria-sort="none" data-sort-key="Final Success Rate" data-sort-type="number">Final Success Rate<span class="sort-ind" aria-hidden="true"></span></th><th class="num" tabindex="0" aria-sort="none" data-sort-key="Attempts" data-sort-type="number">Attempts<span class="sort-ind" aria-hidden="true"></span></th><th class="num" tabindex="0" aria-sort="none" data-sort-key="False Done Rate" data-sort-type="number">False Done Rate<span class="sort-ind" aria-hidden="true"></span></th><th class="num" tabindex="0" aria-sort="none" data-sort-key="Regression Rate" data-sort-type="number">Regression Rate<span class="sort-ind" aria-hidden="true"></span></th><th class="num" tabindex="0" aria-sort="none" data-sort-key="API Cost / Verified" data-sort-type="number">API Cost / Verified<span class="sort-ind" aria-hidden="true"></span></th></tr></thead><tbody><tr><td class="" data-sort-val="economy_only">economy_only</td><td class="num" data-sort-val="30">30</td><td class="num" data-sort-val="0.43333333333333335">43.3%</td><td class="num" data-sort-val="0.8">80.0%</td><td class="num" data-sort-val="53">53</td><td class="num" data-sort-val="0.2641509433962264">26.4%</td><td class="num" data-sort-val="0.11320754716981132">11.3%</td><td class="num" data-sort-val="0.008720">$0.008720</td></tr><tr><td class="" data-sort-val="premium_only">premium_only</td><td class="num" data-sort-val="30">30</td><td class="num" data-sort-val="0.8620689655172413">86.2%</td><td class="num" data-sort-val="0.9666666666666667">96.7%</td><td class="num" data-sort-val="34">34</td><td class="num" data-sort-val="0.0">0.0%</td><td class="num" data-sort-val="0.0">0.0%</td><td class="num" data-sort-val="0.031932">$0.031932</td></tr><tr><td class="" data-sort-val="economy_then_premium">economy_then_premium</td><td class="num" data-sort-val="30">30</td><td class="num" data-sort-val="0.36666666666666664">36.7%</td><td class="num" data-sort-val="1.0">100.0%</td><td class="num" data-sort-val="49">49</td><td class="num" data-sort-val="0.2857142857142857">28.6%</td><td class="num" data-sort-val="0.0">0.0%</td><td class="num" data-sort-val="0.020982">$0.020982</td></tr><tr><td class="" data-sort-val="economy_with_premium_review">economy_with_premium_review</td><td class="num" data-sort-val="30">30</td><td class="num" data-sort-val="0.9333333333333333">93.3%</td><td class="num" data-sort-val="0.9333333333333333">93.3%</td><td class="num" data-sort-val="32">32</td><td class="num" data-sort-val="0.0625">6.2%</td><td class="num" data-sort-val="0.0625">6.2%</td><td class="num" data-sort-val="">N/A</td></tr></tbody></table></div></section>
+<section aria-labelledby="charts-heading"><h2 id="charts-heading">Visual Analysis</h2><div class="charts-grid"><div class="card chart-card"><h3>Success Rates by Strategy</h3><svg class="chart-svg" viewBox="0 0 520 224" role="img" aria-label="Success rates by strategy"><text x="190" y="14" font-size="11" fill="currentColor" opacity="0.7">Final success / First pass</text><text x="180" y="42" text-anchor="end" font-size="12" fill="currentColor">economy only</text><rect x="190" y="28" width="208.0" height="12" rx="3" fill="#4f46e5" tabindex="0" data-tip="economy_only: Final 80.0%"><title>economy_only: Final 80.0%</title></rect><text x="404.0" y="38" font-size="11" fill="currentColor">80.0%</text><rect x="190" y="44" width="112.7" height="12" rx="3" fill="#16a34a" tabindex="0" data-tip="economy_only: First Pass 43.3%"><title>economy_only: First Pass 43.3%</title></rect><text x="308.7" y="54" font-size="11" fill="currentColor" opacity="0.8">43.3%</text><text x="180" y="88" text-anchor="end" font-size="12" fill="currentColor">premium only</text><rect x="190" y="74" width="251.3" height="12" rx="3" fill="#4f46e5" tabindex="0" data-tip="premium_only: Final 96.7%"><title>premium_only: Final 96.7%</title></rect><text x="447.3" y="84" font-size="11" fill="currentColor">96.7%</text><rect x="190" y="90" width="224.1" height="12" rx="3" fill="#16a34a" tabindex="0" data-tip="premium_only: First Pass 86.2%"><title>premium_only: First Pass 86.2%</title></rect><text x="420.1" y="100" font-size="11" fill="currentColor" opacity="0.8">86.2%</text><text x="180" y="134" text-anchor="end" font-size="12" fill="currentColor">economy then premium</text><rect x="190" y="120" width="260.0" height="12" rx="3" fill="#4f46e5" tabindex="0" data-tip="economy_then_premium: Final 100.0%"><title>economy_then_premium: Final 100.0%</title></rect><text x="456.0" y="130" font-size="11" fill="currentColor">100.0%</text><rect x="190" y="136" width="95.3" height="12" rx="3" fill="#16a34a" tabindex="0" data-tip="economy_then_premium: First Pass 36.7%"><title>economy_then_premium: First Pass 36.7%</title></rect><text x="291.3" y="146" font-size="11" fill="currentColor" opacity="0.8">36.7%</text><text x="180" y="180" text-anchor="end" font-size="12" fill="currentColor">economy with premium …</text><rect x="190" y="166" width="242.7" height="12" rx="3" fill="#4f46e5" tabindex="0" data-tip="economy_with_premium_review: Final 93.3%"><title>economy_with_premium_review: Final 93.3%</title></rect><text x="438.7" y="176" font-size="11" fill="currentColor">93.3%</text><rect x="190" y="182" width="242.7" height="12" rx="3" fill="#16a34a" tabindex="0" data-tip="economy_with_premium_review: First Pass 93.3%"><title>economy_with_premium_review: First Pass 93.3%</title></rect><text x="438.7" y="192" font-size="11" fill="currentColor" opacity="0.8">93.3%</text></svg></div><div class="card chart-card"><h3>API Cost per Verified Run</h3><svg class="chart-svg" viewBox="0 0 520 180" role="img" aria-label="API cost per verified run"><text x="180" y="34" text-anchor="end" font-size="12" fill="currentColor">economy only</text><rect x="190" y="22" width="60.1" height="16" rx="3" fill="#0284c7" tabindex="0" data-tip="economy_only: $0.008720 per verified run"><title>economy_only: $0.008720 per verified run</title></rect><text x="256.1" y="34" font-size="11" fill="currentColor">$0.008720</text><text x="180" y="72" text-anchor="end" font-size="12" fill="currentColor">premium only</text><rect x="190" y="60" width="220.0" height="16" rx="3" fill="#0284c7" tabindex="0" data-tip="premium_only: $0.031932 per verified run"><title>premium_only: $0.031932 per verified run</title></rect><text x="416.0" y="72" font-size="11" fill="currentColor">$0.031932</text><text x="180" y="110" text-anchor="end" font-size="12" fill="currentColor">economy then premium</text><rect x="190" y="98" width="144.6" height="16" rx="3" fill="#0284c7" tabindex="0" data-tip="economy_then_premium: $0.020982 per verified run"><title>economy_then_premium: $0.020982 per verified run</title></rect><text x="340.6" y="110" font-size="11" fill="currentColor">$0.020982</text><text x="180" y="148" text-anchor="end" font-size="12" fill="currentColor">economy with premium …</text><rect x="190" y="136" width="4" height="16" rx="2" fill="#94a3b8" tabindex="0" data-tip="economy_with_premium_review: Cost unavailable (unknown cost)"><title>economy_with_premium_review: Cost unavailable (unknown cost)</title></rect><text x="200" y="148" font-size="11" fill="var(--warning)">N/A (unknown cost)</text></svg></div><div class="card chart-card"><h3>Verdict Distribution</h3><svg class="chart-svg" viewBox="0 0 520 102" role="img" aria-label="Verdict distribution"><rect x="20.0" y="18" width="317.1" height="24" fill="#16a34a" tabindex="0" data-tip="VERIFIED: 111 (66.1%)"><title>VERIFIED: 111 (66.1%)</title></rect><rect x="337.1" y="18" width="51.4" height="24" fill="#d97706" tabindex="0" data-tip="PARTIAL: 18 (10.7%)"><title>PARTIAL: 18 (10.7%)</title></rect><rect x="388.6" y="18" width="85.7" height="24" fill="#dc2626" tabindex="0" data-tip="FALSE_DONE: 30 (17.9%)"><title>FALSE_DONE: 30 (17.9%)</title></rect><rect x="474.3" y="18" width="22.9" height="24" fill="#991b1b" tabindex="0" data-tip="REGRESSION: 8 (4.8%)"><title>REGRESSION: 8 (4.8%)</title></rect><rect x="497.1" y="18" width="2.9" height="24" fill="#64748b" tabindex="0" data-tip="UNVERIFIABLE: 1 (0.6%)"><title>UNVERIFIABLE: 1 (0.6%)</title></rect><rect x="20" y="53" width="10" height="10" rx="2" fill="#16a34a"/><text x="35" y="62" font-size="11" fill="currentColor">VERIFIED: 111</text><rect x="185" y="53" width="10" height="10" rx="2" fill="#d97706"/><text x="200" y="62" font-size="11" fill="currentColor">PARTIAL: 18</text><rect x="350" y="53" width="10" height="10" rx="2" fill="#dc2626"/><text x="365" y="62" font-size="11" fill="currentColor">FALSE_DONE: 30</text><rect x="20" y="73" width="10" height="10" rx="2" fill="#991b1b"/><text x="35" y="82" font-size="11" fill="currentColor">REGRESSION: 8</text><rect x="185" y="73" width="10" height="10" rx="2" fill="#64748b"/><text x="200" y="82" font-size="11" fill="currentColor">UNVERIFIABLE: 1</text></svg></div><div class="card chart-card"><h3>Token Breakdown</h3><svg class="chart-svg" viewBox="0 0 520 90" role="img" aria-label="Token breakdown"><rect x="20.0" y="18" width="345.4" height="24" fill="#4f46e5" tabindex="0" data-tip="Input: 872 807 (71.9%)"><title>Input: 872 807 (71.9%)</title></rect><rect x="365.4" y="18" width="62.3" height="24" fill="#0ea5e9" tabindex="0" data-tip="Cached Input: 157 457 (13.0%)"><title>Cached Input: 157 457 (13.0%)</title></rect><rect x="427.7" y="18" width="72.3" height="24" fill="#10b981" tabindex="0" data-tip="Output: 182 817 (15.1%)"><title>Output: 182 817 (15.1%)</title></rect><rect x="20" y="58" width="10" height="10" rx="2" fill="#4f46e5"/><text x="35" y="67" font-size="11" fill="currentColor">Input: 872 807</text><rect x="185" y="58" width="10" height="10" rx="2" fill="#0ea5e9"/><text x="200" y="67" font-size="11" fill="currentColor">Cached Input: 157 457</text><rect x="350" y="58" width="10" height="10" rx="2" fill="#10b981"/><text x="365" y="67" font-size="11" fill="currentColor">Output: 182 817</text></svg></div></div></section>
+<section aria-labelledby="model-heading"><h2 id="model-heading">Model Comparison</h2><div class="table-wrap"><table><thead><tr><th>Model</th><th class="num">Attempts</th><th class="num">Attempt Success Rate</th><th class="num">Tokens Consumed</th><th class="num">API Cost</th><th class="num">Regression Rate</th></tr></thead><tbody><tr><td>economy-model</td><td class="num">115</td><td class="num">54.8%</td><td class="num">798 179</td><td class="num">Actual $0.361685 / Est. $0.115921</td><td class="num">7.0%</td></tr><tr><td>premium-model</td><td class="num">53</td><td class="num">90.6%</td><td class="num">414 902</td><td class="num">Actual $1.398808 / Est. $0.423020</td><td class="num">0.0%</td></tr></tbody></table></div></section>
+<section aria-labelledby="rel-heading"><h2 id="rel-heading">Reliability Analysis</h2><div class="verdict-grid"><div class="card"><span class="verdict-pill pill-verified">VERIFIED</span><div class="kpi-value">111</div><div class="kpi-sub">66.1% of attempts — All contract checks passed with no contradiction.</div></div><div class="card"><span class="verdict-pill pill-false_done">FALSE_DONE</span><div class="kpi-value">30</div><div class="kpi-sub">17.9% of attempts — Agent claimed completion while mandatory checks or scope failed.</div></div><div class="card"><span class="verdict-pill pill-regression">REGRESSION</span><div class="kpi-value">8</div><div class="kpi-sub">4.8% of attempts — Previously passing baseline check failed on candidate.</div></div><div class="card"><span class="verdict-pill pill-partial">PARTIAL</span><div class="kpi-value">18</div><div class="kpi-sub">10.7% of attempts — Incomplete contract without an explicit false completion claim.</div></div><div class="card"><span class="verdict-pill pill-unverifiable">UNVERIFIABLE</span><div class="kpi-value">1</div><div class="kpi-sub">0.6% of attempts — Decisive verification proof was unavailable or invalid.</div></div></div></section>
+<section class="two-col" aria-label="Cost Transparency and Key Findings"><div class="card"><h2>Cost Transparency</h2><div class="cost-rows"><div class="cost-row"><span>Actual API Costs</span><strong>$1.760493</strong></div><div class="cost-row"><span>Estimated API Costs</span><strong>$0.538941</strong></div><div class="cost-row"><span>Unknown Cost Events</span><strong>3</strong></div><div class="cost-row"><span>Cost Coverage</span><strong>99.2% (365 / 368 events)</strong></div><div class="cost-row"><span>Currency</span><strong>USD</strong></div></div></div><div class="card"><h2>Key Findings</h2><ul class="findings"><li>Highest final success rate: economy_then_premium (100.0% across 30 runs).</li><li>Highest first-pass success rate: economy_with_premium_review (93.3%).</li><li>Lowest measurable API cost per verified run: economy_only ($0.008720).</li><li>Reliability risks observed: 30 FALSE_DONE and 8 REGRESSION attempts.</li><li>3 events lack cost data. The overall cost is unavailable.</li></ul></div></section>
+
+    <footer>
+      <p><strong>Generated by PatchTally</strong> — State-based Git verification and Decimal API cost accounting. Cost per verified run includes all runs (failures and abandoned attempts included).</p>
+      <p><strong>Data limitations:</strong> Unknown cost events remain <code>N/A</code> and are never coerced to zero; strategies with unknown costs are excluded from lowest-cost rankings. No time-series trend is inferred.</p>
+      <p><strong>Synthetic benchmark:</strong> Results use simulated models and synthetic tasks; do not attribute these metrics to real-world providers.</p>
+    </footer>
+  </div>
+
+  <div class="tooltip" id="svg-tooltip" role="tooltip" aria-hidden="true"></div>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var toggle = document.getElementById("theme-toggle");
+      var printBtn = document.getElementById("print-btn");
+
+      function applyTheme(theme) {
+        root.setAttribute("data-theme", theme);
+        if (toggle) {
+          var isDark = theme === "dark";
+          toggle.setAttribute("aria-pressed", String(isDark));
+          toggle.textContent = isDark ? "Light mode" : "Dark mode";
+        }
+      }
+
+      try {
+        var saved = localStorage.getItem("patchtally-theme");
+        if (saved === "dark" || saved === "light") applyTheme(saved);
+      } catch (e) {}
+
+      if (toggle) {
+        toggle.addEventListener("click", function () {
+          var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+          applyTheme(next);
+          try { localStorage.setItem("patchtally-theme", next); } catch (e) {}
+        });
+      }
+
+      if (printBtn) {
+        printBtn.addEventListener("click", function () { window.print(); });
+      }
+
+      // Sortable strategy table
+      var tables = document.querySelectorAll("table[data-sortable]");
+      tables.forEach(function (table) {
+        var headers = table.querySelectorAll("th[data-sort-key]");
+        headers.forEach(function (th, colIdx) {
+          function sortColumn() {
+            var tbody = table.querySelector("tbody");
+            if (!tbody) return;
+            var current = th.getAttribute("aria-sort");
+            var asc = current !== "ascending";
+            headers.forEach(function (h) {
+              h.setAttribute("aria-sort", "none");
+              var ind = h.querySelector(".sort-ind");
+              if (ind) ind.textContent = "";
+            });
+            th.setAttribute("aria-sort", asc ? "ascending" : "descending");
+            var ind = th.querySelector(".sort-ind");
+            if (ind) ind.textContent = asc ? "▲" : "▼";
+
+            var rows = Array.prototype.slice.call(tbody.querySelectorAll("tr"));
+            var isNum = th.getAttribute("data-sort-type") === "number";
+            rows.sort(function (a, b) {
+              var av = a.children[colIdx].getAttribute("data-sort-val") || "";
+              var bv = b.children[colIdx].getAttribute("data-sort-val") || "";
+              if (isNum) {
+                var an = av === "" ? (asc ? Infinity : -Infinity) : parseFloat(av);
+                var bn = bv === "" ? (asc ? Infinity : -Infinity) : parseFloat(bv);
+                return asc ? an - bn : bn - an;
+              }
+              return asc ? av.localeCompare(bv) : bv.localeCompare(av);
+            });
+            rows.forEach(function (r) { tbody.appendChild(r); });
+          }
+
+          th.addEventListener("click", sortColumn);
+          th.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              sortColumn();
+            }
+          });
+        });
+      });
+
+      // Accessible SVG tooltips
+      var tip = document.getElementById("svg-tooltip");
+      var targets = document.querySelectorAll("[data-tip]");
+      targets.forEach(function (el) {
+        function show(x, y) {
+          if (!tip) return;
+          tip.textContent = el.getAttribute("data-tip") || "";
+          tip.style.left = (x + 12) + "px";
+          tip.style.top = (y + 12) + "px";
+          tip.style.opacity = "1";
+          tip.setAttribute("aria-hidden", "false");
+        }
+        function hide() {
+          if (!tip) return;
+          tip.style.opacity = "0";
+          tip.setAttribute("aria-hidden", "true");
+        }
+        el.addEventListener("mousemove", function (e) { show(e.clientX, e.clientY); });
+        el.addEventListener("mouseleave", hide);
+        el.addEventListener("focus", function () {
+          var rect = el.getBoundingClientRect();
+          show(rect.left, rect.bottom);
+        });
+        el.addEventListener("blur", hide);
+      });
+    })();
+  </script>
+</body>
+</html>

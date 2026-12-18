@@ -1,0 +1,71 @@
+name: PatchTally PR Verification
+on:
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the candidate merge commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Load policy from the base branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: policy
+          persist-credentials: false
+          sparse-checkout: .patchtally-ci
+
+      - name: Load the approved verifier
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ vars.PATCHTALLY_REPOSITORY }}
+          ref: ${{ vars.PATCHTALLY_SHA }}
+          path: verifier
+          persist-credentials: false
+
+      - name: Prepare the approved contract and image
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          VERIFIER_SHA: ${{ vars.PATCHTALLY_SHA }}
+          SANDBOX_IMAGE: ${{ vars.PATCHTALLY_IMAGE }}
+        run: |
+          set -euo pipefail
+          [[ "$VERIFIER_SHA" =~ ^[0-9a-f]{40}$ && "$(git -C verifier rev-parse HEAD)" == "$VERIFIER_SHA" ]]
+          [[ "$SANDBOX_IMAGE" =~ ^[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}$ ]]
+          python3 -I - <<'PYTHON'
+          import os
+          from pathlib import Path
+          policy = Path("policy/.patchtally-ci/task.yaml")
+          template = policy.read_text()
+          if "__BASE_SHA__" not in template or "__IMAGE__" not in template:
+              raise SystemExit("Missing task placeholders")
+          policy.write_text(template.replace("__BASE_SHA__", os.environ["BASE_SHA"]).replace("__IMAGE__", os.environ["SANDBOX_IMAGE"]))
+          PYTHON
+          docker pull "$SANDBOX_IMAGE"
+
+      - name: Run trusted verification
+        id: patchtally
+        uses: ./verifier
+        env:
+          PATCHTALLY_CANDIDATE: ${{ github.workspace }}/candidate
+        with:
+          task-file: ${{ github.workspace }}/policy/.patchtally-ci/task.yaml
+          claimed-done: "true"
+          output-directory: patchtally-reports
+          python-version: "3.12"
+
+      - name: Upload PatchTally reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: patchtally-reports
+          path: ${{ runner.temp }}/patchtally-reports/
+          if-no-files-found: warn

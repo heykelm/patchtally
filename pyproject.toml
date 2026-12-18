@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "patchtally"
+version = "0.1.0a1"
+requires-python = ">=3.12"
+description = "Check a Git candidate against an explicit task contract"
+readme = "README.md"
+dependencies = ["pydantic>=2.7,<3", "PyYAML>=6,<7", "typer>=0.15,<1", "wcmatch>=10,<11"]
+
+[project.urls]
+Homepage = "https://github.com/heykelm/patchtally"
+Issues = "https://github.com/heykelm/patchtally/issues"
+Documentation = "https://github.com/heykelm/patchtally/tree/main/docs"
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+patchtally = "patchtally.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+patchtally = ["templates/report.html"]

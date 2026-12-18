@@ -1,0 +1,2 @@
+{"id":"resp_oa_1","created":1768467600,"model":"gpt-example","usage":{"input_tokens":1500,"input_tokens_details":{"cached_tokens":500},"output_tokens":250}}
+{"id":"chatcmpl_oa_2","created":1768467660,"model":"gpt-example","usage":{"prompt_tokens":800,"prompt_tokens_details":{"cached_tokens":200},"completion_tokens":120},"cost":"0.0042","cost_source":"estimated"}

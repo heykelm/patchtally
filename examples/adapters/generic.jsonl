@@ -1,0 +1,2 @@
+{"event_id":"gen-1","task_id":"parse-leap-day","run_id":"run-1","attempt_id":"att-1","timestamp":"2026-01-15T09:00:00Z","role":"implementation","agent":"custom-agent","model":"local-model","usage":{"input_tokens":1000,"cached_input_tokens":200,"output_tokens":150},"cost_source":"unknown"}
+{"event_id":"gen-2","task_id":"parse-leap-day","run_id":"run-1","attempt_id":"att-1","timestamp":"2026-01-15T09:02:00Z","role":"review","agent":"custom-reviewer","model":"local-model","input_tokens":400,"cached_input_tokens":0,"output_tokens":90,"api_cost":"0.0020","cost_source":"actual"}

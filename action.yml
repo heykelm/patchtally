@@ -1,0 +1,113 @@
+name: "PatchTally Verify"
+description: "Verify a Git candidate against an explicit PatchTally contract and publish JSON/Markdown reports."
+
+inputs:
+  task-file:
+    description: "Path to a strict task.yaml contract outside the candidate repository."
+    required: false
+    default: ""
+  claimed-done:
+    description: "Whether the candidate is claimed done (--claimed-done)."
+    required: false
+    default: "false"
+  claims-file:
+    description: "Optional path to a claims.json or summary file."
+    required: false
+    default: ""
+  output-directory:
+    description: "New directory outside the candidate. Relative paths use RUNNER_TEMP."
+    required: false
+    default: ""
+  python-version:
+    description: "Python version to use for PatchTally."
+    required: false
+    default: "3.12"
+
+outputs:
+  status:
+    description: "PatchTally verdict (VERIFIED, PARTIAL, FALSE_DONE, REGRESSION, UNVERIFIABLE)."
+    value: ${{ steps.run-verify.outputs.status }}
+  false-done:
+    description: "Whether a false-done contradiction was detected (true/false)."
+    value: ${{ steps.run-verify.outputs.false_done }}
+  report-path:
+    description: "Path to the generated report.json."
+    value: ${{ steps.run-verify.outputs.report_path }}
+  summary-path:
+    description: "Path to the generated summary.md."
+    value: ${{ steps.run-verify.outputs.summary_path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install PatchTally from trusted Action directory
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP"
+        python -I -m venv "$RUNNER_TEMP/patchtally-venv-$GITHUB_ACTION"
+        "$RUNNER_TEMP/patchtally-venv-$GITHUB_ACTION/bin/python" -I -m pip install --no-cache-dir "$ACTION_PATH"
+        echo "$RUNNER_TEMP/patchtally-venv-$GITHUB_ACTION/bin" >> "$GITHUB_PATH"
+
+    - name: Run patchtally verify
+      id: run-verify
+      shell: bash
+      env:
+        INPUT_TASK_FILE: ${{ inputs.task-file }}
+        INPUT_CLAIMED_DONE: ${{ inputs.claimed-done }}
+        INPUT_CLAIMS_FILE: ${{ inputs.claims-file }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-directory }}
+      run: |
+        set -euo pipefail
+        cd -- "${PATCHTALLY_CANDIDATE:-$PWD}"
+        case "$INPUT_CLAIMED_DONE" in true|false) ;; *) echo "Invalid claimed-done" >&2; exit 2 ;; esac
+        INPUT_OUTPUT_DIR="$(python -I - "$INPUT_OUTPUT_DIR" "$INPUT_TASK_FILE" <<'PYTHON'
+        import os, sys, tempfile
+        from pathlib import Path
+        raw, task = sys.argv[1:]
+        temp = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir()))
+        dest = (temp / raw).resolve() if raw else temp / ("patchtally-" + os.environ.get("GITHUB_ACTION", "verify"))
+        if dest.is_relative_to(Path.cwd()) or any(c in str(dest) for c in "\r\n*?[]"):
+            sys.exit("Use a fresh report directory outside the candidate")
+        if task and Path(task).resolve().is_relative_to(Path.cwd()):
+            sys.exit("Task must be outside the candidate")
+        dest.mkdir(parents=True, exist_ok=False)
+        print(dest)
+        PYTHON
+        )" || exit 2
+        args=(verify --output "$INPUT_OUTPUT_DIR")
+        if [[ -n "$INPUT_TASK_FILE" ]]; then args+=(--task "$INPUT_TASK_FILE"); fi
+        if [[ "$INPUT_CLAIMED_DONE" == true ]]; then args+=(--claimed-done); fi
+        if [[ -n "$INPUT_CLAIMS_FILE" ]]; then args+=(--claims "$INPUT_CLAIMS_FILE"); fi
+        rc=0
+        patchtally "${args[@]}" >/dev/null || rc=$?
+        python -I - "$INPUT_OUTPUT_DIR" "$rc" <<'PYTHON'
+        import json, os, sys
+        from pathlib import Path
+        dest, rc = Path(sys.argv[1]), int(sys.argv[2])
+        report, summary = dest / "report.json", dest / "summary.md"
+        codes = {"VERIFIED": 0, "PARTIAL": 1, "REGRESSION": 1, "FALSE_DONE": 1, "UNVERIFIABLE": 2}
+        try:
+            data = json.loads(report.read_text(encoding="utf-8"))
+            status = data["status"]
+            if codes[status] != rc or not summary.is_file():
+                raise ValueError()
+        except (OSError, KeyError, TypeError, ValueError):
+            status, data, rc = "UNVERIFIABLE", {}, 2
+            report.write_text(json.dumps({"status": status, "error": "Missing or inconsistent verification output"}))
+            summary.write_text("# PatchTally · UNVERIFIABLE\n")
+        contradicted = status == "FALSE_DONE" or data.get("false_done") is True
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            print(f"status={status}", f"false_done={str(contradicted).lower()}",
+                  f"report_path={report}", f"summary_path={summary}", sep="\n", file=out)
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+            print(f"## PatchTally · {status}\n\nCompletion claim contradicted · {contradicted}", file=out)
+        sys.exit(rc)
+        PYTHON
