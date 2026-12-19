@@ -2,6 +2,8 @@
 
 # PatchTally
 
+**Runs before code review.** PatchTally is a deterministic, zero-LLM, zero-token verification layer that checks whether a coding agent actually did the job: declared checks pass, forbidden and out-of-scope files stay untouched, and completion claims are not `FALSE_DONE`. It also tracks honest agent reliability and cost-to-verified from local run history.
+
 **Scan · Verify · Measure**
 
 Measure what it takes to get AI-generated work verified.
@@ -9,6 +11,67 @@ Measure what it takes to get AI-generated work verified.
 An agent says a fix is done. Which files changed? Did the failing test actually turn green? How many attempts did it take? PatchTally answers these questions locally with Git, independent tests and a run history.
 
 Free for everyone under [Apache-2.0](LICENSE). All features are included. No account, API key or model subscription required. See the [0.1.0b1 beta guide](docs/beta.md) for a five-minute trial and feedback instructions.
+
+## MCP Quickstart (Cursor, Codex, Antigravity)
+
+Connect PatchTally in under 60 seconds. These configs need no clone and no virtualenv. Install [uv](https://docs.astral.sh/uv/) so `uvx` is on `PATH`. PatchTally needs Git and Python 3.12+.
+
+<a href="cursor://anysphere.cursor-deeplink/mcp/install?name=patchtally&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJnaXQraHR0cHM6Ly9naXRodWIuY29tL2hleWtlbG0vcGF0Y2h0YWxseS5naXQiLCJwYXRjaHRhbGx5IiwibWNwIl19"><strong>Add to Cursor</strong></a>
+
+```
+cursor://anysphere.cursor-deeplink/mcp/install?name=patchtally&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJnaXQraHR0cHM6Ly9naXRodWIuY29tL2hleWtlbG0vcGF0Y2h0YWxseS5naXQiLCJwYXRjaHRhbGx5IiwibWNwIl19
+```
+
+### Cursor (`~/.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "patchtally": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/heykelm/patchtally.git", "patchtally", "mcp"]
+    }
+  }
+}
+```
+
+### Codex (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.patchtally]
+command = "uvx"
+args = ["--from", "git+https://github.com/heykelm/patchtally.git", "patchtally", "mcp"]
+```
+
+### Antigravity (`~/.gemini/config/mcp_config.json`)
+
+```json
+{
+  "mcpServers": {
+    "patchtally": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/heykelm/patchtally.git", "patchtally", "mcp"]
+    }
+  }
+}
+```
+
+Once PatchTally is published on PyPI, `uvx patchtally mcp` can be used directly.
+
+Reload the client after saving. The agent can then call `patchtally_scan` and `patchtally_verify` with the repository `path`. Compact results omit local filenames by default. See [MCP](docs/mcp.md) and [privacy](docs/privacy.md).
+
+MCP verify is read-only. It checks Git scope against `.patchtally.yml` or built-in defaults, records `claimed_done`, and returns a verdict such as `FALSE_DONE`. It does not execute tests. Independent test execution uses the Docker workflow below.
+
+### Global rule (paste once)
+
+Copy these two lines into Cursor User Rules, `~/.codex/AGENTS.md`, or Antigravity global rules:
+
+```
+Before declaring any coding task finished, call patchtally_verify with claimed_done: true.
+If the verdict is FALSE_DONE, fix the failing checks or scope violations before answering.
+```
+
+`.patchtally.yml` (`patchtally init`) is optional. Zero-config auto-detection works out of the box. Add `.patchtally.yml` only for custom test commands, monorepos, or extra protected paths.
 
 ![Terminal demo showing an incomplete fix, a verified fix and an interrupted check](docs/assets/demo.gif)
 
