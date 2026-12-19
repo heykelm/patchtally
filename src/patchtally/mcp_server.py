@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -15,7 +16,7 @@ from .scanner import scan_repository
 from .verifier import verdict
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "patchtally", "version": "0.1.0a1"}
+SERVER_INFO = {"name": "patchtally", "version": version("patchtally")}
 
 TOOLS: list[dict[str, Any]] = [
     {

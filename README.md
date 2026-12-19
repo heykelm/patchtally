@@ -8,7 +8,7 @@ Measure what it takes to get AI-generated work verified.
 
 An agent says a fix is done. Which files changed? Did the failing test actually turn green? How many attempts did it take? PatchTally answers these questions locally with Git, independent tests and a run history.
 
-Free for everyone under [Apache-2.0](LICENSE). All features are included. No account, API key or model subscription required. PatchTally is currently an alpha.
+Free for everyone under [Apache-2.0](LICENSE). All features are included. No account, API key or model subscription required. See the [0.1.0b1 beta guide](docs/beta.md) for a five-minute trial and feedback instructions.
 
 ![Terminal demo showing an incomplete fix, a verified fix and an interrupted check](docs/assets/demo.gif)
 
@@ -20,7 +20,7 @@ Use Python 3.12+ and Git. The commands below assume a POSIX shell and access to 
 git clone https://github.com/heykelm/patchtally.git
 cd patchtally
 python3 -m venv .venv
-source .venv/bin/activate
+. .venv/bin/activate
 python -m pip install .
 ```
 

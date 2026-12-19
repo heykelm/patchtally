@@ -4,6 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 REQUIRED_DOCS = [
+    ROOT / "docs" / "beta.md",
     ROOT / "docs" / "privacy.md",
     ROOT / "docs" / "mcp.md",
     ROOT / "README.md",

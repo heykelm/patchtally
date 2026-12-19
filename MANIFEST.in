@@ -1,4 +1,4 @@
-include docs/mcp.md docs/privacy.md docs/assets/mark.svg docs/assets/demo.gif
+include docs/beta.md docs/mcp.md docs/privacy.md docs/assets/mark.svg docs/assets/demo.gif
 include README.md CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md action.yml
 include docs/adapters.md docs/architecture.md docs/benchmark.md docs/cli-reference.md docs/getting-started.md docs/github-action.md docs/limitations.md docs/metrics.md docs/release-checklist.md docs/verification.md
 recursive-include examples *.py *.md *.json *.jsonl *.yml *.html Dockerfile
