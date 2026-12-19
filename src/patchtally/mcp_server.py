@@ -10,10 +10,10 @@ from typing import Any, TextIO
 
 import yaml
 
-from .contract import Task, parse
+from .contract import Scope, Task, parse
 from .gitstate import capture, git, link_violations, substantive_changes
-from .scanner import scan_repository
-from .verifier import verdict
+from .scanner import DEFAULT_FORBIDDEN, scan_repository
+from .verifier import execute_repo_check, verdict
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "patchtally", "version": version("patchtally")}
@@ -77,31 +77,54 @@ def _run_verify_tool(args: dict[str, Any]) -> dict[str, Any]:
     target = Path(str(args["path"])).resolve(strict=True)
     root = Path(git(target, "rev-parse", "--show-toplevel").decode("utf-8", "replace").strip())
     claimed_done = bool(args.get("claimed_done", False))
+    explicit_ref = args.get("base_ref")
     policy_path = root / ".patchtally.yml"
     if policy_path.is_symlink():
         raise ValueError("invalid policy")
+
     if policy_path.is_file():
         contract = parse(policy_path.read_text(encoding="utf-8"), benchmark=False)
-        ref = str(args.get("base_ref") or (contract.base_sha if isinstance(contract, Task) else contract.base_ref))
+        ref = str(explicit_ref or (contract.base_sha if isinstance(contract, Task) else contract.base_ref))
         snapshot = capture(root, ref, strict=False)
-        eligible = substantive_changes(root, snapshot) if contract.scope.required_changed else None
-        issues = contract.scope.violations(snapshot.changed, substantive=eligible)
-        issues.extend(link_violations(root, snapshot.changed))
-        pending = [c.id for c in contract.checks]
+        scope = contract.scope
+        active_untracked = [p for p in snapshot.untracked if not scope.is_ignored(p)]
+        separate_untracked = bool(explicit_ref and str(explicit_ref) != "HEAD") or (
+            isinstance(contract, Task) or ref != "HEAD"
+        )
+        scope_targets = snapshot.tracked if separate_untracked else snapshot.changed
+        eligible = substantive_changes(root, snapshot) if scope.required_changed else None
+        if eligible is not None and separate_untracked:
+            eligible = [p for p in eligible if p in set(snapshot.tracked)]
+        issues = scope.violations(scope_targets, substantive=eligible)
+        issues.extend(link_violations(root, [p for p in scope_targets if not scope.is_ignored(p)]))
+        warnings = [f"untracked: {p}" for p in active_untracked] if separate_untracked else []
+        checks_to_run = [
+            {"id": c.id, "type": c.type, "argv": list(c.argv), "cwd": c.cwd, "timeout_s": c.timeout_s}
+            for c in contract.checks
+        ]
     else:
-        scan = scan_repository(root, base_ref=str(args.get("base_ref") or "HEAD"))
-        issues = scan.scope_violations
-        pending = [c["id"] for c in scan.suggested_checks]
-        snapshot = capture(root, str(args.get("base_ref") or "HEAD"), strict=False)
+        ref = str(explicit_ref or "HEAD")
+        scan = scan_repository(root, base_ref=ref)
+        snapshot = capture(root, ref, strict=False)
+        separate_untracked = bool(explicit_ref and str(explicit_ref) != "HEAD")
+        scope = Scope(forbidden=list(DEFAULT_FORBIDDEN))
+        scope_targets = snapshot.tracked if separate_untracked else snapshot.changed
+        issues = scope.violations(scope_targets)
+        issues.extend(link_violations(root, scope_targets))
+        warnings = [f"untracked: {p}" for p in snapshot.untracked] if separate_untracked else []
+        checks_to_run = list(scan.suggested_checks)
 
+    executed_checks = [execute_repo_check(root, chk) for chk in checks_to_run]
     report = {
         "mode": "repo",
         "claimed_done": claimed_done,
         "violations": issues,
-        "pending_checks": pending,
+        "warnings": warnings,
+        "pending_checks": [],
         "changed": snapshot.changed,
+        "tracked_changed": snapshot.tracked,
         "untracked": snapshot.untracked,
-        "checks": [],
+        "checks": executed_checks,
     }
     report["status"] = verdict(report, None)
     return report
@@ -172,8 +195,10 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
                     "changed_count": len(report["changed"]),
                     "untracked_count": len(report["untracked"]),
                     "scope_violation_count": len(report["violations"]),
+                    "untracked_warning_count": len(report.get("warnings", [])),
                     "pending_check_count": len(report["pending_checks"]),
-                    "checks_run": 0,
+                    "checks_run": len(report["checks"]),
+                    "checks_passed": sum(1 for c in report["checks"] if c["status"] == "PASS"),
                 }
             else:
                 return {

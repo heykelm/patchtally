@@ -1,7 +1,9 @@
 import json
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from . import sandbox
 from .claims import Claims
@@ -86,9 +88,41 @@ def verdict(report, claims):
         return "FALSE_DONE"
     if "UNKNOWN" in states or "error" in report:
         return "UNVERIFIABLE"
-    if report["violations"] or report["pending_checks"] or "FAIL" in states:
+    if not checks or report["violations"] or report["pending_checks"] or "FAIL" in states:
         return "PARTIAL"
     return "VERIFIED"
+
+
+def execute_repo_check(root: Path, check: dict[str, Any]) -> dict[str, Any]:
+    """Run one repository check in its configured relative cwd and return its status."""
+    cid = str(check["id"])
+    argv = list(check["argv"])
+    cwd_rel = check.get("cwd")
+    workdir = (root / cwd_rel).resolve() if cwd_rel else root
+    if not workdir.is_relative_to(root) or not workdir.is_dir():
+        return {"id": cid, "status": "UNKNOWN", "base": None, "candidate": {"status": "UNKNOWN"}, "exit_code": None}
+    if argv[0] == "python":
+        argv[0] = sys.executable
+    timeout_s = int(check.get("timeout_s") or 180)
+    try:
+        proc = subprocess.run(
+            argv,
+            cwd=workdir,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout_s,
+        )
+        status = "PASS" if proc.returncode == 0 else "FAIL"
+        return {"id": cid, "status": status, "base": None, "candidate": {"status": status}, "exit_code": proc.returncode}
+    except (OSError, subprocess.TimeoutExpired):
+        return {"id": cid, "status": "UNKNOWN", "base": None, "candidate": {"status": "UNKNOWN"}, "exit_code": None}
+
+
+def execute_repo_checks(root: Path, checks: list[dict[str, Any]], report: dict[str, Any]) -> None:
+    """Execute repository checks locally and update report checks and pending_checks."""
+    results = [execute_repo_check(root, chk) for chk in checks]
+    report["checks"] = results
+    report["pending_checks"] = []
 
 
 def execute(task: Task, root, snapshot, suite, report):

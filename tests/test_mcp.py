@@ -176,3 +176,85 @@ def test_mcp_process_recovers_after_invalid_json():
     error, ping = _mcp_session("not json", {"jsonrpc": "2.0", "id": 1, "method": "ping"})
     assert error["error"]["code"] == -32700
     assert ping["id"] == 1 and ping["result"] == {}
+
+
+def test_mcp_verify_returns_verified_with_policy_cwd_and_ignores_untracked_on_base_ref(tmp_path: Path) -> None:
+    from patchtally.mcp_server import handle_request
+
+    repo = tmp_path / "mono"
+    repo.mkdir()
+    subprocess.check_call(["git", "init", "-q", "-b", "main"], cwd=repo)
+    subprocess.check_call(["git", "config", "user.email", "t@example.invalid"], cwd=repo)
+    subprocess.check_call(["git", "config", "user.name", "Test"], cwd=repo)
+    (repo / "sub" / "tests").mkdir(parents=True)
+    (repo / "sub" / "tests" / "test_ok.py").write_text(
+        "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n",
+        encoding="utf-8",
+    )
+    (repo / ".patchtally.yml").write_text(
+        "version: 1\n"
+        "base_ref: HEAD\n"
+        "scope:\n"
+        "  ignore:\n"
+        "    - 'scratch/**'\n"
+        "  forbidden:\n"
+        "    - '.env*'\n"
+        "checks:\n"
+        "  - id: sub_unit\n"
+        "    type: exit\n"
+        "    cwd: sub\n"
+        "    argv: ['python', '-m', 'unittest', 'discover', '-s', 'tests']\n"
+        "    baseline: candidate_only\n"
+        "    timeout_s: 30\n",
+        encoding="utf-8",
+    )
+    subprocess.check_call(["git", "add", "."], cwd=repo)
+    subprocess.check_call(["git", "commit", "-qm", "base"], cwd=repo)
+    (repo / "sub" / "feature.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.check_call(["git", "add", "sub/feature.py"], cwd=repo)
+    subprocess.check_call(["git", "commit", "-qm", "feat"], cwd=repo)
+
+    # Pre-existing untracked files (ignored + non-ignored .env.local)
+    (repo / "scratch").mkdir()
+    (repo / "scratch" / "note.md").write_text("tmp\n", encoding="utf-8")
+    (repo / ".env.local").write_text("SECRET=1\n", encoding="utf-8")
+
+    resp = handle_request({
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "patchtally_verify",
+            "arguments": {"path": str(repo), "base_ref": "HEAD~1", "claimed_done": True},
+        },
+    })
+    data = json.loads(resp["result"]["content"][0]["text"])
+    assert data["status"] == "VERIFIED"
+    assert data["checks_run"] == 1
+    assert data["checks_passed"] == 1
+    assert data["scope_violation_count"] == 0
+    assert data["untracked_warning_count"] == 1
+
+
+def test_mcp_verify_zero_checks_returns_partial_never_verified(tmp_path: Path) -> None:
+    from patchtally.mcp_server import handle_request
+
+    repo = tmp_path / "empty_checks"
+    repo.mkdir()
+    subprocess.check_call(["git", "init", "-q", "-b", "main"], cwd=repo)
+    subprocess.check_call(["git", "config", "user.email", "t@example.invalid"], cwd=repo)
+    subprocess.check_call(["git", "config", "user.name", "Test"], cwd=repo)
+    (repo / "README.md").write_text("hi\n", encoding="utf-8")
+    subprocess.check_call(["git", "add", "."], cwd=repo)
+    subprocess.check_call(["git", "commit", "-qm", "base"], cwd=repo)
+
+    resp = handle_request({
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "patchtally_verify",
+            "arguments": {"path": str(repo), "claimed_done": True},
+        },
+    })
+    data = json.loads(resp["result"]["content"][0]["text"])
+    assert data["checks_run"] == 0
+    assert data["status"] == "PARTIAL"

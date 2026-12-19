@@ -16,7 +16,7 @@ from .cli_mcp import register_mcp
 from .contract import Task, parse
 from .gitstate import capture, git, link_violations, repo_root, substantive_changes
 from .claims import read_claims
-from .verifier import execute, verdict
+from .verifier import execute, execute_repo_checks, verdict
 from .reporting import write
 from .ledger import Ledger
 from .traceability import record_verification_evidence
@@ -62,6 +62,7 @@ def init():
 @app.command()
 def verify(task: Optional[Path] = typer.Option(None, "--task"),
            claimed_done: bool = typer.Option(False, "--claimed-done"),
+           run_checks: bool = typer.Option(True, "--run-checks/--no-run-checks"),
            claims: Optional[Path] = typer.Option(None, "--claims"),
            output: Optional[Path] = typer.Option(None, "--output"),
            ledger: Optional[Path] = typer.Option(None, "--ledger"),
@@ -89,11 +90,21 @@ def verify(task: Optional[Path] = typer.Option(None, "--task"),
             raise ValueError("task ID does not match the contract")
         ref = contract.base_sha if strict else contract.base_ref
         snapshot = capture(root, ref, strict=strict)
+        separate_untracked = (not strict) and ref != "HEAD"
+        scope_targets = snapshot.tracked if separate_untracked else snapshot.changed
         eligible = substantive_changes(root, snapshot) if contract.scope.required_changed else None
-        issues = contract.scope.violations(snapshot.changed, substantive=eligible)
-        issues.extend(link_violations(root, snapshot.changed))
+        if eligible is not None and separate_untracked:
+            eligible = [p for p in eligible if p in set(snapshot.tracked)]
+        issues = contract.scope.violations(scope_targets, substantive=eligible)
+        issues.extend(link_violations(root, [p for p in scope_targets if not contract.scope.is_ignored(p)]))
+        warnings = [
+            f"untracked: {p}"
+            for p in snapshot.untracked
+            if not contract.scope.is_ignored(p)
+        ] if separate_untracked else []
         report.update(mode="benchmark" if strict else "repo", scope=asdict(snapshot),
                       contract_sha256=sha256(raw).hexdigest(), violations=issues,
+                      warnings=warnings,
                       pending_checks=[c.id for c in contract.checks], stage="git_preflight")
         if claims:
             parsed, source = read_claims(claims)
@@ -108,6 +119,22 @@ def verify(task: Optional[Path] = typer.Option(None, "--task"),
         if strict:
             report.update(stage="docker", task_id=contract.id, image=contract.image)
             execute(contract, root, snapshot, task.resolve().parent / "acceptance", report)
+        elif run_checks:
+            report["stage"] = "local_checks"
+            execute_repo_checks(
+                root,
+                [
+                    {
+                        "id": c.id,
+                        "type": c.type,
+                        "argv": list(c.argv),
+                        "cwd": c.cwd,
+                        "timeout_s": c.timeout_s,
+                    }
+                    for c in contract.checks
+                ],
+                report,
+            )
     except (OSError, ValueError, yaml.YAMLError, RecursionError) as error:
         if ledger or task_id or run_id or attempt_id:
             output = None

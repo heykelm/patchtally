@@ -76,7 +76,7 @@ def _usage_event(
     )
 
 
-def test_astra_bug1_usage_cost_preserved_with_cost_free_verification(tmp_path: Path) -> None:
+def test_usage_cost_preserved_with_cost_free_verification(tmp_path: Path) -> None:
     ledger = Ledger(tmp_path / "ledger.jsonl")
     evidence_dir = tmp_path / "evidence"
     rep = _write_report(evidence_dir, "r1-a1.json", "VERIFIED")
@@ -101,7 +101,7 @@ def test_astra_bug1_usage_cost_preserved_with_cost_free_verification(tmp_path: P
     assert c2v["api_usd_per_verified"] == Decimal("0.40")
 
 
-def test_astra_bug2_implementation_claim_cannot_override_verification(tmp_path: Path) -> None:
+def test_implementation_claim_cannot_override_verification(tmp_path: Path) -> None:
     ledger = Ledger(tmp_path / "ledger.jsonl")
     evidence_dir = tmp_path / "evidence"
     rep = _write_report(evidence_dir, "r1-a1.json", "FALSE_DONE")

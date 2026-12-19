@@ -1,7 +1,7 @@
 """Read the candidate without staging or modifying the user's files."""
 import os
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -25,6 +25,7 @@ class Snapshot:
     head: str
     changed: list[str]
     untracked: list[str]
+    tracked: list[str] = field(default_factory=list)
 
 
 def capture(root: Path, ref: str, *, strict: bool = False) -> Snapshot:
@@ -43,7 +44,8 @@ def capture(root: Path, ref: str, *, strict: bool = False) -> Snapshot:
     others = git(root, "ls-files", "--others", "--exclude-standard", "-z")
     untracked = sorted(os.fsdecode(p) for p in others.split(b"\0") if p)
     paths = {os.fsdecode(p) for p in diff.split(b"\0") if p}
-    return Snapshot(bases[0], head, sorted(paths.union(untracked)), untracked)
+    tracked = sorted(paths)
+    return Snapshot(bases[0], head, sorted(paths.union(untracked)), untracked, tracked)
 
 
 def link_violations(root: Path, changed: list[str]) -> list[str]:

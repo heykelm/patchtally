@@ -42,7 +42,7 @@ def test_changes(repo):
     (repo / "source.py").write_text("v2")
     (repo / "skip.tmp").touch()
     (repo / "new file").touch()
-    result = runner.invoke(app, ["verify", "--claimed-done"])
+    result = runner.invoke(app, ["verify", "--no-run-checks", "--claimed-done"])
     data = json.loads(result.stdout)
     assert result.exit_code == 1
     assert data["status"] == "PARTIAL"
@@ -108,7 +108,7 @@ def test_no_commands(repo):
     policy = yaml.safe_load(DEFAULT)
     policy["checks"][0]["argv"] = ["touch", "marker"]
     (repo / ".patchtally.yml").write_text(yaml.safe_dump(policy))
-    assert runner.invoke(app, ["verify"]).exit_code == 1
+    assert runner.invoke(app, ["verify", "--no-run-checks"]).exit_code == 1
     assert not (repo / "marker").exists()
 
 
@@ -150,3 +150,42 @@ def test_regression_despite_scope_violation(repo, monkeypatch):
     assert report["status"] == "REGRESSION" and report["false_done"]
     assert report["claims_source"] == "summary"
     assert report["violations"] == ["forbidden: .env"]
+
+
+def test_repo_verify_run_checks_verified_and_false_done(repo):
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_ok.py").write_text(
+        "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n",
+        encoding="utf-8",
+    )
+    policy = yaml.safe_load(DEFAULT)
+    policy["checks"] = [{
+        "id": "unit",
+        "type": "exit",
+        "argv": ["python", "-m", "unittest", "discover", "-s", "tests"],
+        "baseline": "candidate_only",
+        "timeout_s": 30,
+    }]
+    (repo / ".patchtally.yml").write_text(yaml.safe_dump(policy), encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "tests")
+
+    ok_res = runner.invoke(app, ["verify", "--claimed-done"])
+    ok_data = json.loads(ok_res.stdout)
+    assert ok_res.exit_code == 0
+    assert ok_data["status"] == "VERIFIED"
+    assert ok_data["false_done"] is False
+    assert ok_data["pending_checks"] == []
+    assert ok_data["checks"][0]["status"] == "PASS"
+
+    (repo / "tests" / "test_ok.py").write_text(
+        "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): self.fail('boom')\n",
+        encoding="utf-8",
+    )
+    bad_res = runner.invoke(app, ["verify", "--claimed-done"])
+    bad_data = json.loads(bad_res.stdout)
+    assert bad_res.exit_code == 1
+    assert bad_data["status"] == "FALSE_DONE"
+    assert bad_data["false_done"] is True
+    assert bad_data["pending_checks"] == []
+    assert bad_data["checks"][0]["status"] == "FAIL"

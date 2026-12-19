@@ -114,3 +114,30 @@ def test_diagnostics_use_literal_read_only_paths():
             "git", "--no-optional-locks", "--literal-pathspecs", "status", "--short", "--", path
         ]
     assert _diagnostic("a\nb.key") == "git --no-optional-locks status --short"
+
+
+def test_scan_skips_placeholder_npm_test_and_prefers_unittest_when_no_pytest_in_venv(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "t@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test")
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "package.json").write_text(
+        '{"name":"web","scripts":{"lint":"next lint","test":"echo \\"Error: no test specified\\" && exit 1"}}\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "pyapp").mkdir()
+    (tmp_path / "pyapp" / "requirements.txt").write_text("requests\n", encoding="utf-8")
+    (tmp_path / "pyapp" / "tests").mkdir()
+    (tmp_path / "pyapp" / ".venv" / "bin").mkdir(parents=True)
+    (tmp_path / "pyapp" / ".venv" / "bin" / "python").write_text("#!/bin/sh\n", encoding="utf-8")
+    _git(tmp_path, "add", "web", "pyapp/requirements.txt")
+    _git(tmp_path, "commit", "-qm", "base")
+
+    result = scan_repository(tmp_path)
+    check_ids = [c["id"] for c in result.suggested_checks]
+    assert "node_web" not in check_ids
+    assert "node_web_lint" in check_ids
+    assert "unittest_pyapp" in check_ids
+    chk = next(c for c in result.suggested_checks if c["id"] == "unittest_pyapp")
+    assert chk["cwd"] == "pyapp"
+    assert chk["argv"] == [".venv/bin/python", "-m", "unittest", "discover", "-s", "tests"]

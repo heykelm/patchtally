@@ -17,23 +17,31 @@ class Scope(StrictModel):
     allowed: list[Text] = Field(default_factory=lambda: ["**"], min_length=1)
     forbidden: list[Text] = Field(default_factory=list)
     required_changed: list[Text] = Field(default_factory=list)
+    ignore: list[Text] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def paths(self):
-        for pattern in self.allowed + self.forbidden + self.required_changed:
+        for pattern in self.allowed + self.forbidden + self.required_changed + self.ignore:
             if "\\" in pattern or set(pattern.split("/")) & {"", ".", ".."}:
                 raise ValueError("use repository-relative patterns")
         return self
 
+    def is_ignored(self, path: str) -> bool:
+        if not self.ignore:
+            return False
+        flags = glob.GLOBSTAR | glob.DOTMATCH
+        return bool(glob.globmatch(path, self.ignore, flags=flags))
+
     def violations(self, changed: list[str], *, substantive: list[str] | None = None) -> list[str]:
         flags = glob.GLOBSTAR | glob.DOTMATCH
         issues = []
-        for path in changed:
+        active_changed = [p for p in changed if not self.is_ignored(p)]
+        for path in active_changed:
             if self.forbidden and glob.globmatch(path, self.forbidden, flags=flags):
                 issues.append(f"forbidden: {path}")
             elif not glob.globmatch(path, self.allowed, flags=flags):
                 issues.append(f"outside scope: {path}")
-        eligible = changed if substantive is None else substantive
+        eligible = active_changed if substantive is None else [p for p in substantive if not self.is_ignored(p)]
         for pattern in self.required_changed:
             if not any(glob.globmatch(p, pattern, flags=flags) for p in eligible):
                 issues.append(f"missing change: {pattern}")
@@ -44,9 +52,17 @@ class Check(StrictModel):
     id: Text
     type: Literal["pytest", "exit"]
     argv: list[Text] = Field(min_length=1)
+    cwd: Text | None = None
     expected_cases: list[Text] = Field(default_factory=list)
     baseline: Literal["candidate_only", "pass_to_pass", "fail_to_pass"]
     timeout_s: int = Field(strict=True, gt=0)
+
+    @model_validator(mode="after")
+    def validate_cwd(self):
+        if self.cwd is not None:
+            if "\\" in self.cwd or set(self.cwd.split("/")) & {"", ".", ".."}:
+                raise ValueError("use repository-relative cwd")
+        return self
 
 
 class Policy(StrictModel):

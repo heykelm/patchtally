@@ -1,7 +1,10 @@
 """Zero-token, read-only local repository scanner for PatchTally."""
 from __future__ import annotations
 
+import importlib.util
+import json
 import shlex
+import shutil
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -89,6 +92,13 @@ def _iter_scan_dirs(root: Path, *, max_depth: int = 2) -> list[Path]:
     return dirs
 
 
+def _is_placeholder_npm_test(script: Any) -> bool:
+    if not isinstance(script, str):
+        return True
+    normalized = script.strip().lower()
+    return not normalized or "no test specified" in normalized
+
+
 def _detect_stacks_and_tests(root: Path) -> tuple[list[str], list[str], list[dict[str, Any]]]:
     stacks_set: set[str] = set()
     test_paths_set: set[str] = set()
@@ -104,16 +114,43 @@ def _detect_stacks_and_tests(root: Path) -> tuple[list[str], list[str], list[dic
             if (directory / "tests").is_dir():
                 tpath = f"{prefix}tests"
                 test_paths_set.add(tpath)
-                cid = "pytest" if not rel else f"pytest_{rel.replace('/', '_')}"
+                local_tpath = "tests" if rel else tpath
+                venv_py = directory / ".venv" / "bin" / "python"
+                venv_pytest = directory / ".venv" / "bin" / "pytest"
+                if venv_pytest.is_file():
+                    use_pytest = True
+                    py_cmd = ".venv/bin/python"
+                elif venv_py.is_file():
+                    use_pytest = False
+                    py_cmd = ".venv/bin/python"
+                else:
+                    use_pytest = (
+                        importlib.util.find_spec("pytest") is not None
+                        or shutil.which("pytest") is not None
+                    )
+                    py_cmd = "python"
+
+                cid = (
+                    ("pytest" if use_pytest else "unittest")
+                    if not rel
+                    else f"{'pytest' if use_pytest else 'unittest'}_{rel.replace('/', '_')}"
+                )
                 if cid not in seen_check_ids and len(checks) < 6:
                     seen_check_ids.add(cid)
-                    checks.append({
+                    chk: dict[str, Any] = {
                         "id": cid,
-                        "type": "pytest",
-                        "argv": ["python", "-m", "pytest", tpath],
+                        "type": "pytest" if use_pytest else "exit",
+                        "argv": (
+                            [py_cmd, "-m", "pytest", local_tpath]
+                            if use_pytest
+                            else [py_cmd, "-m", "unittest", "discover", "-s", local_tpath]
+                        ),
                         "baseline": "candidate_only",
                         "timeout_s": 180,
-                    })
+                    }
+                    if rel:
+                        chk["cwd"] = rel
+                    checks.append(chk)
 
         if (directory / "package.json").is_file():
             stacks_set.add("node")
@@ -125,16 +162,55 @@ def _detect_stacks_and_tests(root: Path) -> tuple[list[str], list[str], list[dic
             for cand in ("__tests__", "tests", "test", "src/__tests__"):
                 if (directory / cand).is_dir():
                     test_paths_set.add(f"{prefix}{cand}")
+            scripts = None
+            test_script = None
+            try:
+                pkg = json.loads((directory / "package.json").read_text(encoding="utf-8"))
+                if isinstance(pkg, dict) and isinstance(pkg.get("scripts"), dict):
+                    scripts = pkg["scripts"]
+                    test_script = scripts.get("test")
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                scripts = None
+                test_script = None
             cid = "node_test" if not rel else f"node_{rel.replace('/', '_')}"
-            if cid not in seen_check_ids and len(checks) < 6 and not rel:
+            if (
+                not _is_placeholder_npm_test(test_script)
+                and cid not in seen_check_ids
+                and len(checks) < 6
+            ):
                 seen_check_ids.add(cid)
-                checks.append({
+                chk = {
                     "id": cid,
                     "type": "exit",
                     "argv": ["npm", "test", "--", "--watchAll=false"],
                     "baseline": "candidate_only",
                     "timeout_s": 180,
-                })
+                }
+                if rel:
+                    chk["cwd"] = rel
+                checks.append(chk)
+            elif isinstance(scripts, dict):
+                for script_name in ("lint", "build"):
+                    val = scripts.get(script_name)
+                    if not isinstance(val, str) or not val.strip():
+                        continue
+                    scid = (
+                        f"node_{script_name}"
+                        if not rel
+                        else f"node_{rel.replace('/', '_')}_{script_name}"
+                    )
+                    if scid not in seen_check_ids and len(checks) < 6:
+                        seen_check_ids.add(scid)
+                        chk = {
+                            "id": scid,
+                            "type": "exit",
+                            "argv": ["npm", "run", script_name],
+                            "baseline": "candidate_only",
+                            "timeout_s": 300 if script_name == "build" else 180,
+                        }
+                        if rel:
+                            chk["cwd"] = rel
+                        checks.append(chk)
 
         if (directory / "pubspec.yaml").is_file():
             stacks_set.add("flutter")
@@ -143,27 +219,21 @@ def _detect_stacks_and_tests(root: Path) -> tuple[list[str], list[str], list[dic
             cid = "flutter_test" if not rel else f"flutter_{rel.replace('/', '_')}"
             if cid not in seen_check_ids and len(checks) < 6:
                 seen_check_ids.add(cid)
-                checks.append({
+                chk = {
                     "id": cid,
                     "type": "exit",
-                    "argv": ["flutter", "test", rel] if rel else ["flutter", "test"],
+                    "argv": ["flutter", "test"],
                     "baseline": "candidate_only",
                     "timeout_s": 180,
-                })
+                }
+                if rel:
+                    chk["cwd"] = rel
+                checks.append(chk)
 
         if (directory / "go.mod").is_file():
             stacks_set.add("go")
         if (directory / "Cargo.toml").is_file():
             stacks_set.add("rust")
-
-    if not checks:
-        checks.append({
-            "id": "tests",
-            "type": "exit",
-            "argv": ["echo", "configure test command"],
-            "baseline": "candidate_only",
-            "timeout_s": 60,
-        })
 
     return sorted(stacks_set), sorted(test_paths_set), checks
 
@@ -330,11 +400,18 @@ def _build_recommendations(
 def _render_suggested_yaml(forbidden: list[str], checks: list[dict[str, Any]]) -> str:
     import yaml
 
+    rendered_checks = checks or [{
+        "id": "tests",
+        "type": "exit",
+        "argv": ["echo", "configure test command"],
+        "baseline": "candidate_only",
+        "timeout_s": 60,
+    }]
     policy = {
         "version": 1,
         "base_ref": "HEAD",
         "scope": {"forbidden": forbidden},
-        "checks": checks,
+        "checks": rendered_checks,
     }
     return yaml.safe_dump(policy, sort_keys=False)
 
