@@ -1,6 +1,6 @@
 # Release checklist
 
-## Local alpha
+## Local beta candidate
 
 - [x] Apache-2.0 license and repository links for heykelm/patchtally.
 - [ ] Run `python -m pytest -q` on Python 3.12, 3.13 and 3.14 against the final code.

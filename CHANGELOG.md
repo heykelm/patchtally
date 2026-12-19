@@ -2,7 +2,15 @@
 
 All notable changes to PatchTally are documented in this file.
 
-## [Unreleased] - 0.1.0a1
+## 0.1.0b1 (unreleased)
+
+See the [beta guide](docs/beta.md) for a reproducible scan and upgrade instructions.
+
+### Fixed
+- Strict verification checks Git scope against frozen files and rechecks required changes.
+- Incomplete baseline evidence leaves the comparison unknown.
+- Ledger recording failures invalidate the saved verdict when the output directory remains writable.
+- MCP reports the installed package version.
 
 ### Changed
 - MCP now returns compact counts by default. Pass `full: true` for detailed paths.

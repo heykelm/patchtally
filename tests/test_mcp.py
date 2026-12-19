@@ -1,6 +1,7 @@
 import io
 import json
 import subprocess
+from importlib.metadata import version
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -78,7 +79,7 @@ def test_mcp_stdio_roundtrip(tmp_path: Path) -> None:
     assert len(responses) == 5  # notification produces no response
 
     # initialize
-    assert responses[0]["result"]["serverInfo"]["name"] == "patchtally"
+    assert responses[0]["result"]["serverInfo"] == {"name": "patchtally", "version": version("patchtally")}
     # tools/list
     tool_names = [t["name"] for t in responses[1]["result"]["tools"]]
     assert tool_names == ["patchtally_scan", "patchtally_verify"]
