@@ -125,6 +125,24 @@ def test_trusted_checkout_and_manual_docker_job():
     assert next(s for s in steps if s.get("id") == "patchtally")["uses"] == "./verifier"
 
 
+def test_docker_tests_use_built_wheel_on_main_and_manual_dispatch():
+    ci = _load_yaml(ROOT / ".github/workflows/ci.yml")
+    assert (ci.get("on") or ci[True])["push"]["branches"] == ["main"]
+    docker = ci["jobs"]["docker-tests"]
+    assert docker["if"] == "github.event_name == 'workflow_dispatch' || github.event_name == 'push'"
+    commands = "\n".join(s.get("run", "") for s in docker["steps"])
+    assert "python -m venv" in commands
+    assert commands.index("pip install dist/*.whl") < commands.index("examples/demo.py --check-isolation")
+
+
+def test_package_job_checks_distributions_and_installed_cli():
+    ci = _load_yaml(ROOT / ".github/workflows/ci.yml")
+    steps = ci["jobs"]["package-and-demo"]["steps"]
+    commands = "\n".join(s.get("run", "") for s in steps)
+    assert "twine check --strict dist/*" in commands
+    assert commands.index("pip install dist/*.whl") < commands.index("patchtally --help")
+
+
 def test_action_rejects_stale_output_and_reports_real_failure(tmp_path):
     script = next(s["run"] for s in _load_yaml(ROOT / "action.yml")["runs"]["steps"]
                   if s.get("id") == "run-verify")

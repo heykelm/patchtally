@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any, TextIO
+
+import yaml
 
 from .contract import Task, parse
 from .gitstate import capture, git, link_violations, substantive_changes
@@ -20,11 +23,13 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Zero-token, read-only local Git repository scan. Detects stacks, "
             "test directories, forbidden file violations, noisy untracked folders, "
-            "actionable fix commands, and AGENTS.md guardrail rules."
+            "and sensitive filenames. Returns counts by default."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
+                "full": {"type": "boolean", "default": False,
+                         "description": "Include local paths and potentially sensitive filenames."},
                 "path": {
                     "type": "string",
                     "description": "Absolute or relative path to the Git repository.",
@@ -41,11 +46,13 @@ TOOLS: list[dict[str, Any]] = [
         "name": "patchtally_verify",
         "description": (
             "Run read-only PatchTally scope verification on a local Git repository "
-            "using .patchtally.yml (or a provided task file) and report verdict & violations."
+            "using .patchtally.yml or scan defaults. Does not execute tests."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
+                "full": {"type": "boolean", "default": False,
+                         "description": "Include local paths and potentially sensitive filenames."},
                 "path": {
                     "type": "string",
                     "description": "Path to the Git repository.",
@@ -70,6 +77,8 @@ def _run_verify_tool(args: dict[str, Any]) -> dict[str, Any]:
     root = Path(git(target, "rev-parse", "--show-toplevel").decode("utf-8", "replace").strip())
     claimed_done = bool(args.get("claimed_done", False))
     policy_path = root / ".patchtally.yml"
+    if policy_path.is_symlink():
+        raise ValueError("invalid policy")
     if policy_path.is_file():
         contract = parse(policy_path.read_text(encoding="utf-8"), benchmark=False)
         ref = str(args.get("base_ref") or (contract.base_sha if isinstance(contract, Task) else contract.base_ref))
@@ -99,6 +108,8 @@ def _run_verify_tool(args: dict[str, Any]) -> dict[str, Any]:
 
 def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
     """Process one JSON-RPC 2.0 MCP message and return a response dict (or None for notifications)."""
+    if not isinstance(message, dict):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
     method = message.get("method")
     msg_id = message.get("id")
     params = message.get("params") or {}
@@ -124,16 +135,45 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
         return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": TOOLS}}
 
     if method == "tools/call":
+        if not isinstance(params, dict):
+            return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "invalid params"}}
         name = params.get("name")
         args = params.get("arguments") or {}
         try:
+            if name in ("patchtally_scan", "patchtally_verify"):
+                if not isinstance(args, dict) or not isinstance(args.get("path"), str) or not args["path"]:
+                    raise ValueError
+                if not isinstance(args.get("base_ref", "HEAD"), str):
+                    raise ValueError
+                if any(type(args.get(k, False)) is not bool for k in ("full", "claimed_done")):
+                    raise ValueError
             if name == "patchtally_scan":
-                data = scan_repository(
+                scan = scan_repository(
                     Path(str(args["path"])),
                     base_ref=str(args.get("base_ref") or "HEAD"),
-                ).to_dict()
+                )
+                data = scan.to_dict() if args.get("full") else {
+                    "stacks": scan.stacks,
+                    "changed_count": len(scan.changed_files),
+                    "untracked_count": len(scan.untracked_files),
+                    "scope_violation_count": len(scan.scope_violations),
+                    "sensitive_count": scan.sensitive_count,
+                    "nested_repo_count": len(scan.nested_repos),
+                    "test_path_count": len(scan.test_paths),
+                    "recommendations": dict(Counter(r["severity"] for r in scan.recommendations)),
+                    "tokens_used": scan.tokens_used,
+                }
             elif name == "patchtally_verify":
-                data = _run_verify_tool(args)
+                report = _run_verify_tool(args)
+                data = report if args.get("full") else {
+                    "status": report["status"],
+                    "claimed_done": report["claimed_done"],
+                    "changed_count": len(report["changed"]),
+                    "untracked_count": len(report["untracked"]),
+                    "scope_violation_count": len(report["violations"]),
+                    "pending_check_count": len(report["pending_checks"]),
+                    "checks_run": 0,
+                }
             else:
                 return {
                     "jsonrpc": "2.0",
@@ -144,16 +184,16 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
                 "jsonrpc": "2.0",
                 "id": msg_id,
                 "result": {
-                    "content": [{"type": "text", "text": json.dumps(data, indent=2)}],
+                    "content": [{"type": "text", "text": json.dumps(data, separators=(",", ":"))}],
                     "isError": False,
                 },
             }
-        except (OSError, ValueError, KeyError) as exc:
+        except (OSError, ValueError, KeyError, yaml.YAMLError):
             return {
                 "jsonrpc": "2.0",
                 "id": msg_id,
                 "result": {
-                    "content": [{"type": "text", "text": str(exc)}],
+                    "content": [{"type": "text", "text": "Check the arguments, repository, Git reference and policy."}],
                     "isError": True,
                 },
             }

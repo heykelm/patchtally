@@ -50,6 +50,13 @@ def freeze(root: Path, snapshot: Snapshot, suite: Path, directory: Path):
         path = os.fsdecode(raw)
         if path and os.path.lexists(root / path):
             copy("candidate", root, path)
+    # Check what Docker will actually see, including executable bits and deletions.
+    base = {k.removeprefix("base/"): v for k, v in hashes.items() if k.startswith("base/")}
+    candidate = {k.removeprefix("candidate/"): v for k, v in hashes.items() if k.startswith("candidate/")}
+    changed = {p for p in base.keys() | candidate.keys() if base.get(p) != candidate.get(p)}
+    if changed != set(snapshot.changed):
+        raise ValueError("frozen files differ from Git scope, check working tree and Git filters")
+
     if not suite.is_dir() or suite.is_symlink() or suite.resolve().is_relative_to(root):
         raise ValueError("provide a trusted acceptance directory outside the repository")
     for file in suite.rglob("*"):

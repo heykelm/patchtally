@@ -103,3 +103,14 @@ def test_scan_detects_nested_git_repos_and_sensitive_sessions(tmp_path: Path) ->
     assert any("private.key" in p for p in result.sensitive_hits)
     assert any("Sensitive session/key" in r["title"] for r in result.recommendations)
     assert any("Nested Git repositories" in r["title"] for r in result.recommendations)
+
+
+def test_diagnostics_use_literal_read_only_paths():
+    import shlex
+    from patchtally.scanner import _diagnostic
+
+    for path in ["-key's $ sample.pem", ":(glob)*.key", "a; b.pem"]:
+        assert shlex.split(_diagnostic(path)) == [
+            "git", "--no-optional-locks", "--literal-pathspecs", "status", "--short", "--", path
+        ]
+    assert _diagnostic("a\nb.key") == "git --no-optional-locks status --short"

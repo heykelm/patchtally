@@ -85,9 +85,93 @@ def test_mcp_stdio_roundtrip(tmp_path: Path) -> None:
     # patchtally_scan
     scan_data = json.loads(responses[2]["result"]["content"][0]["text"])
     assert scan_data["tokens_used"] == 0
-    assert "forbidden: .env.local" in scan_data["scope_violations"]
+    assert scan_data["scope_violation_count"] == 1
     # patchtally_verify with claimed_done=True + .env.local -> FALSE_DONE
     verify_data = json.loads(responses[3]["result"]["content"][0]["text"])
     assert verify_data["status"] == "FALSE_DONE"
     # unknown tool error
     assert "error" in responses[4]
+
+
+def test_mcp_compact_and_full(tmp_path):
+    from patchtally.mcp_server import handle_request
+
+    repo = _make_repo(tmp_path / "private-project")
+    for tool in ("patchtally_scan", "patchtally_verify"):
+        for full in (None, True, "false"):
+            args = {"path": str(repo)}
+            if full is not None:
+                args["full"] = full
+            result = handle_request({"id": 1, "method": "tools/call",
+                                     "params": {"name": tool, "arguments": args}})["result"]
+            text = result["content"][0]["text"]
+            assert result["isError"] == (full == "false")
+            assert (".env.local" in text) == (full is True)
+            if full is None:
+                assert "private-project" not in text
+                assert json.loads(text)["scope_violation_count"] == 1
+
+
+def test_scan_critical_threshold(tmp_path):
+    repo = _make_repo(tmp_path / "repo")
+    (repo / ".env.local").unlink()
+    for i in range(15):
+        (repo / f"key{i}.pem").touch()
+    for extra in ([], ["--json"]):
+        cmd = ["scan", str(repo), *extra]
+        assert runner.invoke(app, cmd).exit_code == 0
+        res = runner.invoke(app, [*cmd, "--fail-on", "critical"])
+        assert res.exit_code == 1
+        if extra:
+            data = json.loads(res.stdout)
+            assert data["sensitive_count"] == 15
+            assert len(data["sensitive_hits"]) == 10
+    assert runner.invoke(app, ["scan", str(repo), "--fail-on", "other"]).exit_code == 2
+
+
+def test_mcp_invalid_policy_does_not_disclose_contents_or_stop_server(tmp_path):
+    repo = _make_repo(tmp_path / "repo")
+    (repo / ".patchtally.yml").write_text("private-policy: [\n")
+    call = {"id": 1, "method": "tools/call",
+            "params": {"name": "patchtally_verify", "arguments": {"path": str(repo)}}}
+    output = io.StringIO()
+    serve_stdio(io.StringIO(json.dumps(call) + '\n{"id":2,"method":"ping"}\n'), output)
+    first, second = map(json.loads, output.getvalue().splitlines())
+    assert first["result"]["isError"]
+    assert "private-policy" not in output.getvalue()
+    assert second["result"] == {}
+
+
+def _mcp_session(*messages):
+    import sysconfig
+
+    cli = Path(sysconfig.get_path("scripts")) / "patchtally"
+    lines = [msg if isinstance(msg, str) else json.dumps(msg) for msg in messages]
+    output = subprocess.check_output(
+        [cli, "mcp"], input="\n".join(lines) + "\n", text=True, timeout=15
+    )
+    return [json.loads(line) for line in output.splitlines()]
+
+
+def test_mcp_compact_scan_pem_files(tmp_path):
+    repo = _make_repo(tmp_path / "repo")
+    for i in range(512):
+        (repo / f"key{i}.pem").touch()
+
+    def scan(request_id, **options):
+        return {"jsonrpc": "2.0", "id": request_id, "method": "tools/call",
+                "params": {"name": "patchtally_scan", "arguments": {"path": str(repo), **options}}}
+
+    compact, full = _mcp_session(scan(1), scan(2, full=True))
+    text = compact["result"]["content"][0]["text"]
+    assert len(text) < 500 and ".pem" not in text and ".env.local" not in text
+    assert json.loads(text)["sensitive_count"] == 512
+    data = json.loads(full["result"]["content"][0]["text"])
+    assert data["sensitive_count"] == 512
+    assert "key0.pem" in data["untracked_files"]
+
+
+def test_mcp_process_recovers_after_invalid_json():
+    error, ping = _mcp_session("not json", {"jsonrpc": "2.0", "id": 1, "method": "ping"})
+    assert error["error"]["code"] == -32700
+    assert ping["id"] == 1 and ping["result"] == {}

@@ -55,6 +55,8 @@ def compare(check, base, candidate):
             return "UNKNOWN"
     elif previous == "PASS" and current == "FAIL":
         return "REGRESSION"
+    if previous == "UNKNOWN":
+        return "UNKNOWN"
     if current == "FAIL":
         return "FAIL"
     expected = "PASS" if check.baseline == "pass_to_pass" else "FAIL"
@@ -93,6 +95,17 @@ def execute(task: Task, root, snapshot, suite, report):
     with TemporaryDirectory() as tmp:
         directory = Path(tmp).resolve()
         report["inputs_sha256"] = sandbox.freeze(root, snapshot, suite, directory)
+        if task.scope.required_changed:
+            substantive = []
+            for path in snapshot.changed:
+                before = directory / "base" / path
+                after = directory / "candidate" / path
+                original = before.read_bytes() if before.is_file() else b""
+                if after.is_file() and original.split() != after.read_bytes().split():
+                    substantive.append(path)
+            for issue in task.scope.violations(snapshot.changed, substantive=substantive):
+                if issue not in report["violations"]:
+                    raise ValueError("required changes differ from Git preflight")
         for check in task.checks:
             def observe(side):
                 try:

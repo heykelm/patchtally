@@ -49,15 +49,21 @@ jobs:
           python -m build
           python -c 'import glob, zipfile; wheels = glob.glob("dist/*.whl"); assert len(wheels) == 1, wheels; zf = zipfile.ZipFile(wheels[0]); names = zf.namelist(); assert any(n.endswith("patchtally/templates/report.html") for n in names), names'
 
+      - name: Check distributions with twine
+        run: |
+          python -m pip install --no-cache-dir twine
+          twine check --strict dist/*
+
       - name: Generate benchmark HTML demo report
         run: |
           python -m pip install dist/*.whl
+          patchtally --help
           python -m examples.benchmark.generate_html_demo
           test -s examples/benchmark/demo-report.html
 
   docker-tests:
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -68,7 +74,118 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install and run Docker-dependent tests
+      - name: Build wheel
         run: |
-          python -m pip install -e ".[test]"
+          python -m pip install --no-cache-dir build
+          python -m build
+
+      - name: Run isolation demo in venv
+        run: |
+          python -m venv "$RUNNER_TEMP/demo"
+          source "$RUNNER_TEMP/demo/bin/activate"
+          python -m pip install dist/*.whl
           python examples/demo.py --check-isolation
+
+  pr-action:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - expected: VERIFIED
+            count: 15
+          - expected: FALSE_DONE
+            count: 10
+    steps:
+      - name: Check out the candidate at the actual PR head
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Load the composite Action from the base revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: verifier
+          persist-credentials: false
+
+      - name: Prepare external scanner acceptance test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_COUNT: ${{ matrix.count }}
+        run: |
+          set -euo pipefail
+          base=$(git -C candidate merge-base "$BASE_SHA" HEAD)
+          image=$(docker build -q - <<'DOCKER'
+          FROM python:3.12-slim
+          RUN pip install --no-cache-dir pytest==8.4.2 'pydantic>=2.7,<3' 'PyYAML>=6,<7' 'wcmatch>=10,<11'
+          DOCKER
+          )
+          mkdir -p "$RUNNER_TEMP/acceptance"
+          # The negative control deliberately confuses the sample cap with the total.
+          cat > "$RUNNER_TEMP/acceptance/test_scan.py" <<PY
+          def test_sensitive_count(candidate):
+              paths = [f"key{i}.pem" for i in range(15)]
+              result = candidate("patchtally.scanner", "_detect_sensitive_hits", paths)
+              assert result == [paths[:10], $EXPECTED_COUNT]
+          PY
+          cat > "$RUNNER_TEMP/task.yaml" <<YAML
+          version: 1
+          id: scanner
+          objective: Check the sample and count of sensitive paths
+          base_sha: "$base"
+          image: "$image"
+          scope: {}
+          budget: {max_attempts: 1, max_api_usd: "0"}
+          checks:
+            - id: count
+              type: pytest
+              baseline: candidate_only
+              argv: [pytest, /acceptance/test_scan.py]
+              expected_cases: ["test_scan.py::test_sensitive_count"]
+              timeout_s: 60
+          YAML
+
+      - name: Verify the PR candidate
+        id: verify
+        uses: ./verifier
+        continue-on-error: ${{ matrix.expected == 'FALSE_DONE' }}
+        env:
+          PATCHTALLY_CANDIDATE: ${{ github.workspace }}/candidate
+        with:
+          task-file: ${{ runner.temp }}/task.yaml
+          claimed-done: "true"
+          output-directory: pr-evidence
+
+      - name: Check the Action result and both reports
+        if: always()
+        env:
+          EXPECTED: ${{ matrix.expected }}
+          OUTCOME: ${{ steps.verify.outcome }}
+          STATUS: ${{ steps.verify.outputs.status }}
+          FALSE_DONE: ${{ steps.verify.outputs.false-done }}
+          REPORT: ${{ steps.verify.outputs.report-path }}
+          SUMMARY: ${{ steps.verify.outputs.summary-path }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python -I - <<'PY'
+          import json, os
+          from pathlib import Path
+          env = os.environ
+          expected = env["EXPECTED"]
+          negative = expected == "FALSE_DONE"
+          report = json.loads(Path(env["REPORT"]).read_text())
+          print(expected, report["status"], report.get("error", ""))
+          assert env["OUTCOME"] == ("failure" if negative else "success")
+          assert report["status"] == env["STATUS"] == expected
+          assert report["scope"]["head"] == env["HEAD_SHA"]
+          assert report["false_done"] is negative
+          assert env["FALSE_DONE"] == str(negative).lower()
+          assert report["checks"][0]["status"] == ("FAIL" if negative else "PASS")
+          assert expected in Path(env["SUMMARY"]).read_text()
+          PY

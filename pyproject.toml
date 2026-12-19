@@ -1,12 +1,13 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "patchtally"
 version = "0.1.0a1"
 requires-python = ">=3.12"
-description = "Check a Git candidate against an explicit task contract"
+description = "Scan Git changes, verify patches and measure attempts locally"
+license = "Apache-2.0"
 readme = "README.md"
 dependencies = ["pydantic>=2.7,<3", "PyYAML>=6,<7", "typer>=0.15,<1", "wcmatch>=10,<11"]
 

@@ -14,6 +14,10 @@ source .venv/bin/activate
 python -m pip install -e ".[test]"
 ```
 
+## First scan
+
+Run `patchtally scan` in a Git repository with a commit. Review any flagged paths before sharing the output. See [CLI options](cli-reference.md) and [agent setup](mcp.md).
+
 ## First Verification
 
 In a Git repository with at least one commit:
