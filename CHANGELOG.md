@@ -4,7 +4,12 @@ All notable changes to PatchTally are documented in this file.
 
 ## [Unreleased] - 0.1.0a1
 
+### Changed
+- MCP now returns compact counts by default. Pass `full: true` for detailed paths.
+- Scanner recommendations use inspection commands and report exact sensitive path totals.
+
 ### Added
+- Local scan with optional `--fail-on critical` and two read-only MCP tools.
 - Optional per-attempt verification evidence and serialized ledger writes on POSIX.
 - Strict YAML contract parser (`contract.py`) and read-only Git state capture (`gitstate.py`).
 - Isolated Docker sandbox execution (`sandbox.py`) and verdict engine (`verifier.py`).

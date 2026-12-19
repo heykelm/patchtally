@@ -133,5 +133,10 @@ def verify(task: Optional[Path] = typer.Option(None, "--task"),
                 report["ledger_appended"] = appended
         except (OSError, ValueError) as error:
             report.update(status="UNVERIFIABLE", error=str(error))
+            # The ledger reads the persisted report. Invalidate it on recording failure.
+            try:
+                write(report, output)
+            except (OSError, ValueError) as write_error:
+                report["report_write_error"] = str(write_error)
     typer.echo(json.dumps(report, indent=2))
     raise typer.Exit({"VERIFIED": 0, "UNVERIFIABLE": 2}.get(report["status"], 1))

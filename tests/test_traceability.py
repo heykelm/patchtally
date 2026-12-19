@@ -375,6 +375,24 @@ def test_cli_verify_records_external_evidence_and_rejects_inside_output(
     assert events[0].event_kind == "verification"
     assert events[0].status == "PARTIAL"
 
+    def fail_recording(*args, **kwargs):
+        raise OSError("ledger unavailable")
+
+    failed_dir = tmp_path / "failed_evidence"
+    with monkeypatch.context() as ctx:
+        ctx.setattr("patchtally.cli.record_verification_evidence", fail_recording)
+        ctx.setattr("patchtally.cli.verdict", lambda report, claim: "VERIFIED")
+        failure = runner.invoke(app, [
+            "verify", "--output", str(failed_dir), "--ledger", str(ledger_path),
+            "--task-id", "t-cli", "--run-id", "r-cli", "--attempt-id", "a-failed",
+        ])
+    assert failure.exit_code == 2
+    persisted = json.loads((failed_dir / "report.json").read_text())
+    assert persisted == json.loads(failure.stdout)
+    assert persisted["status"] == "UNVERIFIABLE"
+    assert persisted["error"] == "ledger unavailable"
+    assert "UNVERIFIABLE" in (failed_dir / "summary.md").read_text()
+
     # Output inside candidate tree must fail with UNVERIFIABLE (exit 2)
     bad_res = runner.invoke(
         app,

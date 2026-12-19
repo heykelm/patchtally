@@ -109,3 +109,44 @@ def test_wrong_changed_without_done():
     claims = Claims(done=False, changed=[], passed=[])
     assert verdict(report, claims) == "FALSE_DONE"
     assert report["false_done"]
+
+
+@pytest.mark.parametrize("late_change", ["new", "revert", "delete", "mode", None])
+def test_freeze_checks_both_trees(tmp_path, late_change):
+    from patchtally.gitstate import capture
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    suite = tmp_path / "trusted"
+    suite.mkdir()
+    source = repo / "source.py"
+    source.write_text("before")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                    "commit", "-qm", "base"], cwd=repo, check=True)
+    if late_change in ("revert", None):
+        source.write_text("after")
+    snapshot = capture(repo, "HEAD")
+    if late_change == "new":
+        (repo / ".env").touch()
+    elif late_change == "revert":
+        source.write_text("before")
+    elif late_change == "delete":
+        source.unlink()
+    elif late_change == "mode":
+        source.chmod(0o755)
+    else:
+        hashes = sandbox.freeze(repo, snapshot, suite, tmp_path)
+        assert hashes["candidate"] != hashes["base"]
+        return
+    with pytest.raises(ValueError, match="frozen files differ"):
+        sandbox.freeze(repo, snapshot, suite, tmp_path)
+
+
+def test_unknown_baseline_cannot_establish_comparison(check):
+    check.baseline = "pass_to_pass"
+    missing = {"status": "UNKNOWN", "cases": {}}
+    failing = {"status": "FAIL", "cases": {"acceptance/test_dates.py::test_day": "FAIL"}}
+    assert compare(check, missing, failing) == "UNKNOWN"
+    assert compare(check, None, failing) == "FAIL"

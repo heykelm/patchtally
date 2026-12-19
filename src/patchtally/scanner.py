@@ -1,6 +1,7 @@
 """Zero-token, read-only local repository scanner for PatchTally."""
 from __future__ import annotations
 
+import shlex
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -56,6 +57,7 @@ class ScanResult:
     grouped_untracked: list[dict[str, Any]]
     nested_repos: list[str]
     sensitive_hits: list[str]
+    sensitive_count: int
     scope_violations: list[str]
     recommendations: list[dict[str, str]]
     agent_rules_snippet: str
@@ -185,26 +187,35 @@ def _detect_nested_repos(root: Path, *, max_depth: int = 2) -> list[str]:
     return sorted(nested)
 
 
-def _detect_sensitive_hits(paths: list[str], *, limit: int = 10) -> list[str]:
+def _detect_sensitive_hits(paths: list[str], *, limit: int = 10) -> tuple[list[str], int]:
+    """Return sensitive hits (limited to `limit` samples) and the total count."""
     hits: list[str] = []
+    count = 0
     for p in paths:
         lower = p.lower()
         name = lower.rsplit("/", 1)[-1]
         if any(marker in lower.split("/") for marker in SENSITIVE_NAME_MARKERS) or lower.endswith(
             SENSITIVE_SUFFIXES
         ) or name in SENSITIVE_NAME_MARKERS:
-            hits.append(p)
-            if len(hits) >= limit:
-                break
-    return hits
+            count += 1
+            if len(hits) < limit:
+                hits.append(p)
+    return hits, count
+
+
+def _diagnostic(path: str) -> str:
+    if not path.isprintable():
+        return "git --no-optional-locks status --short"
+    return "git --no-optional-locks --literal-pathspecs status --short -- " + shlex.quote(path)
 
 
 def _build_recommendations(
     violations: list[str],
     grouped_untracked: list[dict[str, Any]],
     test_paths: list[str],
-    sensitive_hits: list[str] = (),  # type: ignore[assignment]
-    nested_repos: list[str] = (),  # type: ignore[assignment]
+    sensitive_hits: list[str],
+    sensitive_count: int,
+    nested_repos: list[str],
 ) -> tuple[list[dict[str, str]], str]:
     recs: list[Recommendation] = []
     rules: list[str] = [
@@ -214,25 +225,25 @@ def _build_recommendations(
     ]
 
     for v in violations:
-        path = v.removeprefix("forbidden: ").strip()
+        path = v.removeprefix("forbidden: ")
         if ".github/workflows/" in path:
             recs.append(
                 Recommendation(
                     severity="critical",
                     title=f"Protected CI workflow touched: {path}",
                     reason="AI agents should not add or modify CI workflows without explicit human review (supply-chain & token risk).",
-                    fix_command=f"git status --short -- {path} && git diff -- {path}",
+                    fix_command=_diagnostic(path),
                     agent_rule="Do not create or edit files under `.github/workflows/`.",
                 )
             )
-            rules.append(f"- Keep `{path}` unchanged unless explicitly asked in the prompt.")
+
         elif ".env" in path:
             recs.append(
                 Recommendation(
                     severity="critical",
                     title=f"Secret/environment file detected: {path}",
                     reason="Environment files may contain API keys or credentials and must never be committed or exposed to agents.",
-                    fix_command=f"echo '{path}' >> .gitignore && git rm --cached {path} 2>/dev/null || true",
+                    fix_command=_diagnostic(path),
                     agent_rule="Never read, create, or modify `.env*` files.",
                 )
             )
@@ -242,8 +253,8 @@ def _build_recommendations(
                     severity="critical",
                     title=f"Scope violation: {v}",
                     reason="This file matches a forbidden repository pattern.",
-                    fix_command=f"git status --short -- {path}",
-                    agent_rule=f"Do not modify `{path}`.",
+                    fix_command=_diagnostic(path),
+                    agent_rule="Review the forbidden paths before continuing.",
                 )
             )
 
@@ -252,9 +263,9 @@ def _build_recommendations(
         recs.append(
             Recommendation(
                 severity="critical",
-                title=f"Sensitive session/key file(s) detected ({len(sensitive_hits)} found, e.g. {sample})",
+                title=f"Sensitive session/key file(s) detected ({sensitive_count} found, e.g. {sample})",
                 reason="Session data, auth folders, or private keys can leak credentials if accidentally committed.",
-                fix_command=f"git ls-files -- {sample}  # ensure empty, then add its folder to .gitignore",
+                fix_command=_diagnostic(sample),
                 agent_rule="Never commit or expose session/auth folders (`auth_info/`, `cookies/`, `*.pem`, `*.key`).",
             )
         )
@@ -267,7 +278,10 @@ def _build_recommendations(
                 severity="info",
                 title=f"Nested Git repositories detected: {listed}",
                 reason="Sub-repositories have their own Git status and .gitignore rules; scan each one separately for complete coverage.",
-                fix_command=f"patchtally scan {nested_repos[0]}",
+                fix_command=(
+                    "patchtally scan -- " + shlex.quote(nested_repos[0])
+                    if nested_repos[0].isprintable() else "git --no-optional-locks status --short"
+                ),
                 agent_rule="Check the status and .gitignore of nested repositories before committing.",
             )
         )
@@ -283,7 +297,7 @@ def _build_recommendations(
                 severity="warning",
                 title=f"Noisy tool/temp folders untracked: {names}",
                 reason="Untracked agent folders and backup reports clutter diffs, confuse verification scope, and slow down reviews.",
-                fix_command="printf '\\n.agents/\\n.claude/\\n.repotwin/\\n.tmp/\\n' >> .gitignore",
+                fix_command="git --no-optional-locks status --short --untracked-files=normal",
                 agent_rule="Never write scratch files, backups, or reports outside `.gitignore`d directories.",
             )
         )
@@ -294,7 +308,7 @@ def _build_recommendations(
                 severity="info",
                 title="No standard test directory detected",
                 reason="PatchTally needs reproducible checks to turn agent claims into objective VERIFIED verdicts.",
-                fix_command="patchtally init",
+                fix_command="patchtally init --help",
                 agent_rule="Add at least one automated unit test covering the behavior you changed.",
             )
         )
@@ -305,7 +319,7 @@ def _build_recommendations(
                 severity="info",
                 title="Repository scope looks clean",
                 reason="No forbidden files or noisy artifact folders were detected in your working tree.",
-                fix_command="patchtally verify",
+                fix_command="patchtally verify --help",
                 agent_rule="Run relevant tests before claiming a task is complete.",
             )
         )
@@ -341,12 +355,13 @@ def scan_repository(path: Path, *, base_ref: str = "HEAD") -> ScanResult:
     violations = scope.violations(snapshot.changed)
     grouped_untracked = _group_paths(snapshot.untracked)
     nested_repos = _detect_nested_repos(root)
-    sensitive_hits = _detect_sensitive_hits(snapshot.changed)
+    sensitive_hits, sensitive_count = _detect_sensitive_hits(snapshot.changed)
     recommendations, agent_rules_snippet = _build_recommendations(
         violations,
         grouped_untracked,
         test_paths,
         sensitive_hits=sensitive_hits,
+        sensitive_count=sensitive_count,
         nested_repos=nested_repos,
     )
 
@@ -363,6 +378,7 @@ def scan_repository(path: Path, *, base_ref: str = "HEAD") -> ScanResult:
         grouped_untracked=grouped_untracked,
         nested_repos=nested_repos,
         sensitive_hits=sensitive_hits,
+        sensitive_count=sensitive_count,
         scope_violations=violations,
         recommendations=recommendations,
         agent_rules_snippet=agent_rules_snippet,

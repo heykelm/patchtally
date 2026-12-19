@@ -7,3 +7,4 @@
 5. **Usage and evidence**. Conversion requires a separate verdict event for success metrics.
 6. **Adapters**: Current adapters target documented API usage JSON/JSONL payloads, not unverified native CLI session logs.
 7. **Statistical scope**: Small task samples illustrate workflow behavior only and must not be generalized as universal model benchmarks.
+8. **Working tree stability**. Keep the candidate unchanged during strict verification. PatchTally compares the paths that differ between the frozen trees with Git's change list, including executable bits. Git filters, line-ending conversion or a sparse checkout can cause a mismatch and stop verification. The report hashes identify the frozen inputs.

@@ -1,5 +1,15 @@
 # CLI Reference
 
+## `patchtally scan [PATH]`
+
+Read-only inspection using built-in patterns. Use `--base-ref REF` (default `HEAD`) and `--json` for structured output. The field `sensitive_count` includes all matching changed paths. The sample `sensitive_hits` includes up to ten. The legacy `fix_command` field contains an inspection command.
+
+Exit 1 indicates a scope violation or, with `--fail-on critical`, any critical recommendation. Exit 2 indicates an error. Otherwise the command exits 0.
+
+## `patchtally mcp`
+
+Start the [stdio server](mcp.md). See [privacy](privacy.md) before using full output.
+
 ## `patchtally init`
 Creates `.patchtally.yml` at the repository root without overwriting an existing file.
 - Exit `0`: created.
