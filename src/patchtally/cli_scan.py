@@ -43,6 +43,9 @@ def register_scan(app: typer.Typer) -> None:
             f"Changed: {len(result.changed_files)} | Untracked: {len(result.untracked_files)} | Scope violations: {len(result.scope_violations)}"
         )
 
+        if result.nested_repos:
+            typer.echo(f"Nested Git repos: {', '.join(result.nested_repos)}")
+
         if result.scope_violations:
             typer.echo("\nScope violations:")
             for v in result.scope_violations:

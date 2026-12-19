@@ -29,6 +29,8 @@ SKIP_DIRS = {
     "target",
 }
 NOISY_PREFIXES = (".agents", ".claude", ".repotwin", ".tmp", ".cursor", "tmp")
+SENSITIVE_NAME_MARKERS = ("auth_info", "cookies", "credentials.json", "secrets.json")
+SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore")
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,8 @@ class ScanResult:
     changed_files: list[str]
     untracked_files: list[str]
     grouped_untracked: list[dict[str, Any]]
+    nested_repos: list[str]
+    sensitive_hits: list[str]
     scope_violations: list[str]
     recommendations: list[dict[str, str]]
     agent_rules_snippet: str
@@ -171,10 +175,36 @@ def _group_paths(paths: list[str], *, limit: int = 12) -> list[dict[str, Any]]:
     return [{"path": k, "count": v} for k, v in counter.most_common(limit)]
 
 
+def _detect_nested_repos(root: Path, *, max_depth: int = 2) -> list[str]:
+    nested: list[str] = []
+    for directory in _iter_scan_dirs(root, max_depth=max_depth):
+        if directory == root:
+            continue
+        if (directory / ".git").exists():
+            nested.append(directory.relative_to(root).as_posix())
+    return sorted(nested)
+
+
+def _detect_sensitive_hits(paths: list[str], *, limit: int = 10) -> list[str]:
+    hits: list[str] = []
+    for p in paths:
+        lower = p.lower()
+        name = lower.rsplit("/", 1)[-1]
+        if any(marker in lower.split("/") for marker in SENSITIVE_NAME_MARKERS) or lower.endswith(
+            SENSITIVE_SUFFIXES
+        ) or name in SENSITIVE_NAME_MARKERS:
+            hits.append(p)
+            if len(hits) >= limit:
+                break
+    return hits
+
+
 def _build_recommendations(
     violations: list[str],
     grouped_untracked: list[dict[str, Any]],
     test_paths: list[str],
+    sensitive_hits: list[str] = (),  # type: ignore[assignment]
+    nested_repos: list[str] = (),  # type: ignore[assignment]
 ) -> tuple[list[dict[str, str]], str]:
     recs: list[Recommendation] = []
     rules: list[str] = [
@@ -216,6 +246,31 @@ def _build_recommendations(
                     agent_rule=f"Do not modify `{path}`.",
                 )
             )
+
+    if sensitive_hits:
+        sample = sensitive_hits[0]
+        recs.append(
+            Recommendation(
+                severity="critical",
+                title=f"Sensitive session/key file(s) detected ({len(sensitive_hits)} found, e.g. {sample})",
+                reason="Session data, auth folders, or private keys can leak credentials if accidentally committed.",
+                fix_command=f"git ls-files -- {sample}  # ensure empty, then add its folder to .gitignore",
+                agent_rule="Never commit or expose session/auth folders (`auth_info/`, `cookies/`, `*.pem`, `*.key`).",
+            )
+        )
+        rules.append("- Never read, commit, or expose session/auth directories or private keys (`auth_info/`, `*.pem`, `*.key`).")
+
+    if nested_repos:
+        listed = ", ".join(nested_repos)
+        recs.append(
+            Recommendation(
+                severity="info",
+                title=f"Nested Git repositories detected: {listed}",
+                reason="Sub-repositories have their own Git status and .gitignore rules; scan each one separately for complete coverage.",
+                fix_command=f"patchtally scan {nested_repos[0]}",
+                agent_rule="Check the status and .gitignore of nested repositories before committing.",
+            )
+        )
 
     noisy_found = [
         g for g in grouped_untracked
@@ -285,8 +340,14 @@ def scan_repository(path: Path, *, base_ref: str = "HEAD") -> ScanResult:
     scope = Scope(forbidden=forbidden)
     violations = scope.violations(snapshot.changed)
     grouped_untracked = _group_paths(snapshot.untracked)
+    nested_repos = _detect_nested_repos(root)
+    sensitive_hits = _detect_sensitive_hits(snapshot.changed)
     recommendations, agent_rules_snippet = _build_recommendations(
-        violations, grouped_untracked, test_paths
+        violations,
+        grouped_untracked,
+        test_paths,
+        sensitive_hits=sensitive_hits,
+        nested_repos=nested_repos,
     )
 
     return ScanResult(
@@ -300,6 +361,8 @@ def scan_repository(path: Path, *, base_ref: str = "HEAD") -> ScanResult:
         changed_files=snapshot.changed,
         untracked_files=snapshot.untracked,
         grouped_untracked=grouped_untracked,
+        nested_repos=nested_repos,
+        sensitive_hits=sensitive_hits,
         scope_violations=violations,
         recommendations=recommendations,
         agent_rules_snippet=agent_rules_snippet,

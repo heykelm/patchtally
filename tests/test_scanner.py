@@ -76,3 +76,30 @@ def test_scan_monorepo_subdirectories_and_recommendations(tmp_path: Path) -> Non
     assert any(g["path"] == ".repotwin/" for g in result.grouped_untracked)
     assert any(r["severity"] == "critical" for r in result.recommendations)
     assert "PatchTally Guardrails" in result.agent_rules_snippet
+
+
+def test_scan_detects_nested_git_repos_and_sensitive_sessions(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "t@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test")
+    (tmp_path / "README.md").write_text("root\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "base")
+
+    # Nested Git repo
+    sub = tmp_path / "backend"
+    sub.mkdir()
+    _git(sub, "init", "-q", "-b", "main")
+
+    # Sensitive session/key files
+    auth_dir = tmp_path / "scratch" / "auth_info"
+    auth_dir.mkdir(parents=True)
+    (auth_dir / "session.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "private.key").write_text("dummy\n", encoding="utf-8")
+
+    result = scan_repository(tmp_path)
+    assert "backend" in result.nested_repos
+    assert any("auth_info" in p for p in result.sensitive_hits)
+    assert any("private.key" in p for p in result.sensitive_hits)
+    assert any("Sensitive session/key" in r["title"] for r in result.recommendations)
+    assert any("Nested Git repositories" in r["title"] for r in result.recommendations)

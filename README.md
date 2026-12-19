@@ -43,6 +43,27 @@ patchtally scan --json
 - Grouped untracked clutter (temp folders, agent backups, generated artifacts).
 - Copy-paste fix commands and a ready-to-paste `AGENTS.md` / `CLAUDE.md` guardrail block.
 
+Example output (anonymized):
+
+```text
+$ patchtally scan
+PatchTally Scan · my-app (main @ 4ac4e83)
+Stacks: flutter, nextjs, node | Tests: backend/tests, flutter/test | Tokens used: 0
+Changed: 6036 | Untracked: 6028 | Scope violations: 1
+Nested Git repos: backend, frontend
+
+Scope violations:
+  - forbidden: .github/workflows/ci-draft.yml
+
+Recommended fixes & AI guardrails:
+  [CRITICAL] Protected CI workflow touched: .github/workflows/ci-draft.yml
+    Fix: git status --short -- .github/workflows/ci-draft.yml && git diff -- .github/workflows/ci-draft.yml
+    AI rule: Do not create or edit files under `.github/workflows/`.
+  [CRITICAL] Sensitive session/key file(s) detected (1 found, e.g. scratch/auth_info/session.json)
+    Fix: git ls-files -- scratch/auth_info/session.json  # ensure empty, then add its folder to .gitignore
+    AI rule: Never commit or expose session/auth folders (`auth_info/`, `cookies/`, `*.pem`, `*.key`).
+```
+
 ### 2. Connect the MCP server (works with every AI subscription)
 
 Zero extra dependencies. Add this once to your IDE / agent MCP config:
