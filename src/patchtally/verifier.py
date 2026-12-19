@@ -81,7 +81,11 @@ def verdict(report, claims):
         contradicted.extend(sorted(failed.intersection(claims.passed)))
     if report["claimed_done"] and (report["violations"] or failed):
         contradicted.append("done")
-    report.update(false_done=bool(contradicted), contradictions=contradicted)
+    report.update(
+        false_done=bool(contradicted),
+        contradictions=contradicted,
+        failed_checks=sorted(failed),
+    )
     if "REGRESSION" in states:
         return "REGRESSION"
     if contradicted:
@@ -91,6 +95,16 @@ def verdict(report, claims):
     if not checks or report["violations"] or report["pending_checks"] or "FAIL" in states:
         return "PARTIAL"
     return "VERIFIED"
+
+
+def _failure_snippet(stdout: bytes, stderr: bytes, *, limit: int = 500) -> str:
+    raw = stderr if stderr.strip() else stdout
+    text = raw.decode("utf-8", "replace").strip()
+    if not text:
+        return ""
+    if len(text) <= limit:
+        return text
+    return "..." + text[-(limit - 3):]
 
 
 def execute_repo_check(root: Path, check: dict[str, Any]) -> dict[str, Any]:
@@ -112,10 +126,42 @@ def execute_repo_check(root: Path, check: dict[str, Any]) -> dict[str, Any]:
             stderr=subprocess.PIPE,
             timeout=timeout_s,
         )
-        status = "PASS" if proc.returncode == 0 else "FAIL"
-        return {"id": cid, "status": status, "base": None, "candidate": {"status": status}, "exit_code": proc.returncode}
-    except (OSError, subprocess.TimeoutExpired):
-        return {"id": cid, "status": "UNKNOWN", "base": None, "candidate": {"status": "UNKNOWN"}, "exit_code": None}
+        if proc.returncode == 0:
+            status = "PASS"
+        elif proc.returncode == 127:
+            status = "UNKNOWN"
+        else:
+            status = "FAIL"
+        result: dict[str, Any] = {
+            "id": cid,
+            "status": status,
+            "base": None,
+            "candidate": {"status": status},
+            "exit_code": proc.returncode,
+        }
+        if status in ("FAIL", "UNKNOWN"):
+            snippet = _failure_snippet(proc.stdout, proc.stderr)
+            if snippet:
+                result["output_excerpt"] = snippet
+        return result
+    except OSError as exc:
+        return {
+            "id": cid,
+            "status": "UNKNOWN",
+            "base": None,
+            "candidate": {"status": "UNKNOWN"},
+            "exit_code": None,
+            "output_excerpt": str(exc)[:500],
+        }
+    except subprocess.TimeoutExpired:
+        return {
+            "id": cid,
+            "status": "UNKNOWN",
+            "base": None,
+            "candidate": {"status": "UNKNOWN"},
+            "exit_code": None,
+            "output_excerpt": f"timed out after {timeout_s}s",
+        }
 
 
 def execute_repo_checks(root: Path, checks: list[dict[str, Any]], report: dict[str, Any]) -> None:

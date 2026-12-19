@@ -150,3 +150,32 @@ def test_unknown_baseline_cannot_establish_comparison(check):
     failing = {"status": "FAIL", "cases": {"acceptance/test_dates.py::test_day": "FAIL"}}
     assert compare(check, missing, failing) == "UNKNOWN"
     assert compare(check, None, failing) == "FAIL"
+
+
+def test_execute_repo_check_exit_127_unknown_and_failure_excerpt(tmp_path):
+    from patchtally.verifier import execute_repo_check
+
+    missing_bin = execute_repo_check(
+        tmp_path,
+        {"id": "lint", "argv": ["python", "-c", "import sys; sys.stderr.write('eslint: not found\\n'); sys.exit(127)"], "timeout_s": 10},
+    )
+    assert missing_bin["status"] == "UNKNOWN"
+    assert missing_bin["exit_code"] == 127
+    assert "eslint: not found" in missing_bin["output_excerpt"]
+
+    long_fail = execute_repo_check(
+        tmp_path,
+        {"id": "unit", "argv": ["python", "-c", "print('X' * 700 + 'TAIL_ERR'); raise SystemExit(1)"], "timeout_s": 10},
+    )
+    assert long_fail["status"] == "FAIL"
+    assert len(long_fail["output_excerpt"]) <= 500
+    assert long_fail["output_excerpt"].endswith("TAIL_ERR")
+
+    report = {
+        "checks": [long_fail],
+        "claimed_done": True,
+        "violations": [],
+        "pending_checks": [],
+    }
+    assert verdict(report, None) == "FALSE_DONE"
+    assert report["failed_checks"] == ["unit"]

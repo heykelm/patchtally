@@ -1,6 +1,7 @@
 """Read the candidate without staging or modifying the user's files."""
 import os
 import subprocess
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -82,3 +83,23 @@ def substantive_changes(root: Path, snapshot: Snapshot) -> list[str]:
         if before.split() != after.split():
             paths.append(path)
     return paths
+
+
+def summarize_untracked_warnings(untracked: list[str], *, limit: int = 20) -> list[str]:
+    """Group untracked paths by top-level directory and cap the returned warnings."""
+    if not untracked:
+        return []
+    counts: Counter[str] = Counter()
+    for path in untracked:
+        head = path.split("/", 1)[0]
+        label = f"{head}/" if "/" in path else head
+        counts[label] += 1
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]
+    warnings: list[str] = []
+    for label, count in ordered:
+        if label.endswith("/"):
+            unit = "file" if count == 1 else "files"
+            warnings.append(f"untracked: {label} ({count} {unit})")
+        else:
+            warnings.append(f"untracked: {label}")
+    return warnings

@@ -258,3 +258,67 @@ def test_mcp_verify_zero_checks_returns_partial_never_verified(tmp_path: Path) -
     data = json.loads(resp["result"]["content"][0]["text"])
     assert data["checks_run"] == 0
     assert data["status"] == "PARTIAL"
+
+
+def test_mcp_verify_groups_untracked_warnings_and_reports_failed_checks(tmp_path: Path) -> None:
+    from patchtally.mcp_server import handle_request
+
+    repo = tmp_path / "mono_warn"
+    repo.mkdir()
+    subprocess.check_call(["git", "init", "-q", "-b", "main"], cwd=repo)
+    subprocess.check_call(["git", "config", "user.email", "t@example.invalid"], cwd=repo)
+    subprocess.check_call(["git", "config", "user.name", "Test"], cwd=repo)
+    (repo / ".patchtally.yml").write_text(
+        "version: 1\n"
+        "base_ref: HEAD\n"
+        "scope:\n"
+        "  forbidden: []\n"
+        "checks:\n"
+        "  - id: fail_unit\n"
+        "    type: exit\n"
+        "    argv: ['python', '-c', 'import sys; sys.stderr.write(\"boom_err_line\\n\"); sys.exit(1)']\n"
+        "    baseline: candidate_only\n"
+        "    timeout_s: 30\n",
+        encoding="utf-8",
+    )
+    subprocess.check_call(["git", "add", "."], cwd=repo)
+    subprocess.check_call(["git", "commit", "-qm", "base"], cwd=repo)
+    (repo / "a.txt").write_text("1\n", encoding="utf-8")
+    subprocess.check_call(["git", "add", "a.txt"], cwd=repo)
+    subprocess.check_call(["git", "commit", "-qm", "feat"], cwd=repo)
+
+    (repo / "scratch").mkdir()
+    for i in range(30):
+        (repo / "scratch" / f"f{i}.txt").write_text("x\n", encoding="utf-8")
+    for d in range(25):
+        (repo / f"dir{d:02d}").mkdir()
+        (repo / f"dir{d:02d}" / "x.txt").write_text("x\n", encoding="utf-8")
+
+    resp = handle_request({
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "patchtally_verify",
+            "arguments": {"path": str(repo), "base_ref": "HEAD~1", "claimed_done": True, "full": True},
+        },
+    })
+    full_data = json.loads(resp["result"]["content"][0]["text"])
+    assert full_data["status"] == "FALSE_DONE"
+    assert full_data["failed_checks"] == ["fail_unit"]
+    assert "boom_err_line" in full_data["checks"][0]["output_excerpt"]
+    assert full_data["untracked_warning_count"] == 55
+    assert len(full_data["warnings"]) == 20
+    assert full_data["warnings"][0] == "untracked: scratch/ (30 files)"
+
+    compact_resp = handle_request({
+        "id": 2,
+        "method": "tools/call",
+        "params": {
+            "name": "patchtally_verify",
+            "arguments": {"path": str(repo), "base_ref": "HEAD~1", "claimed_done": True},
+        },
+    })
+    compact = json.loads(compact_resp["result"]["content"][0]["text"])
+    assert compact["failed_checks"] == ["fail_unit"]
+    assert "boom_err_line" in compact["check_errors"]["fail_unit"]
+    assert compact["untracked_warning_count"] == 55

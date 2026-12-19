@@ -121,6 +121,7 @@ def test_scan_skips_placeholder_npm_test_and_prefers_unittest_when_no_pytest_in_
     _git(tmp_path, "config", "user.email", "t@example.invalid")
     _git(tmp_path, "config", "user.name", "Test")
     (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "node_modules").mkdir()
     (tmp_path / "web" / "package.json").write_text(
         '{"name":"web","scripts":{"lint":"next lint","test":"echo \\"Error: no test specified\\" && exit 1"}}\n',
         encoding="utf-8",
@@ -141,3 +142,20 @@ def test_scan_skips_placeholder_npm_test_and_prefers_unittest_when_no_pytest_in_
     chk = next(c for c in result.suggested_checks if c["id"] == "unittest_pyapp")
     assert chk["cwd"] == "pyapp"
     assert chk["argv"] == [".venv/bin/python", "-m", "unittest", "discover", "-s", "tests"]
+
+
+def test_scan_skips_js_checks_when_node_modules_missing(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "t@example.invalid")
+    _git(tmp_path, "config", "user.name", "Test")
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "package.json").write_text(
+        '{"name":"web","scripts":{"lint":"next lint","build":"next build","test":"vitest"}}\n',
+        encoding="utf-8",
+    )
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "base")
+
+    result = scan_repository(tmp_path)
+    assert "node" in result.stacks
+    assert result.suggested_checks == []

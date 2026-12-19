@@ -172,9 +172,11 @@ def _detect_stacks_and_tests(root: Path) -> tuple[list[str], list[str], list[dic
             except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 scripts = None
                 test_script = None
+            has_node_modules = (directory / "node_modules").is_dir() or (root / "node_modules").is_dir()
             cid = "node_test" if not rel else f"node_{rel.replace('/', '_')}"
             if (
-                not _is_placeholder_npm_test(test_script)
+                has_node_modules
+                and not _is_placeholder_npm_test(test_script)
                 and cid not in seen_check_ids
                 and len(checks) < 6
             ):
@@ -189,7 +191,7 @@ def _detect_stacks_and_tests(root: Path) -> tuple[list[str], list[str], list[dic
                 if rel:
                     chk["cwd"] = rel
                 checks.append(chk)
-            elif isinstance(scripts, dict):
+            elif has_node_modules and isinstance(scripts, dict):
                 for script_name in ("lint", "build"):
                     val = scripts.get(script_name)
                     if not isinstance(val, str) or not val.strip():

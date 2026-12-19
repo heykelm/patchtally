@@ -14,7 +14,7 @@ from .cli_compare import register_compare
 from .cli_scan import register_scan
 from .cli_mcp import register_mcp
 from .contract import Task, parse
-from .gitstate import capture, git, link_violations, repo_root, substantive_changes
+from .gitstate import capture, git, link_violations, repo_root, substantive_changes, summarize_untracked_warnings
 from .claims import read_claims
 from .verifier import execute, execute_repo_checks, verdict
 from .reporting import write
@@ -97,14 +97,12 @@ def verify(task: Optional[Path] = typer.Option(None, "--task"),
             eligible = [p for p in eligible if p in set(snapshot.tracked)]
         issues = contract.scope.violations(scope_targets, substantive=eligible)
         issues.extend(link_violations(root, [p for p in scope_targets if not contract.scope.is_ignored(p)]))
-        warnings = [
-            f"untracked: {p}"
-            for p in snapshot.untracked
-            if not contract.scope.is_ignored(p)
-        ] if separate_untracked else []
+        active_untracked = [p for p in snapshot.untracked if not contract.scope.is_ignored(p)] if separate_untracked else []
+        warnings = summarize_untracked_warnings(active_untracked)
         report.update(mode="benchmark" if strict else "repo", scope=asdict(snapshot),
                       contract_sha256=sha256(raw).hexdigest(), violations=issues,
                       warnings=warnings,
+                      untracked_warning_count=len(active_untracked),
                       pending_checks=[c.id for c in contract.checks], stage="git_preflight")
         if claims:
             parsed, source = read_claims(claims)
