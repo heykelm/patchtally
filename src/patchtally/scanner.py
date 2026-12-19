@@ -1,0 +1,308 @@
+"""Zero-token, read-only local repository scanner for PatchTally."""
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from .contract import Scope
+from .gitstate import capture, git
+
+
+DEFAULT_FORBIDDEN = [".env*", "**/.env*", ".github/workflows/**"]
+SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "dist",
+    "build",
+    ".next",
+    ".turbo",
+    ".cache",
+    "Pods",
+    "DerivedData",
+    ".dart_tool",
+    ".gradle",
+    "target",
+}
+NOISY_PREFIXES = (".agents", ".claude", ".repotwin", ".tmp", ".cursor", "tmp")
+
+
+@dataclass(frozen=True)
+class Recommendation:
+    severity: str  # "critical" | "warning" | "info"
+    title: str
+    reason: str
+    fix_command: str
+    agent_rule: str
+
+
+@dataclass(frozen=True)
+class ScanResult:
+    repo_root: str
+    branch: str
+    head_sha: str
+    stacks: list[str]
+    test_paths: list[str]
+    suggested_checks: list[dict[str, Any]]
+    forbidden_patterns: list[str]
+    changed_files: list[str]
+    untracked_files: list[str]
+    grouped_untracked: list[dict[str, Any]]
+    scope_violations: list[str]
+    recommendations: list[dict[str, str]]
+    agent_rules_snippet: str
+    suggested_yaml: str
+    tokens_used: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _iter_scan_dirs(root: Path, *, max_depth: int = 2) -> list[Path]:
+    dirs: list[Path] = [root]
+    queue: list[tuple[Path, int]] = [(root, 0)]
+    while queue:
+        current, depth = queue.pop(0)
+        if depth >= max_depth:
+            continue
+        try:
+            entries = sorted(current.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.is_dir() or entry.is_symlink():
+                continue
+            if entry.name in SKIP_DIRS or entry.name.startswith("."):
+                continue
+            dirs.append(entry)
+            queue.append((entry, depth + 1))
+    return dirs
+
+
+def _detect_stacks_and_tests(root: Path) -> tuple[list[str], list[str], list[dict[str, Any]]]:
+    stacks_set: set[str] = set()
+    test_paths_set: set[str] = set()
+    checks: list[dict[str, Any]] = []
+    seen_check_ids: set[str] = set()
+
+    for directory in _iter_scan_dirs(root, max_depth=2):
+        rel = "" if directory == root else directory.relative_to(root).as_posix()
+        prefix = f"{rel}/" if rel else ""
+
+        if (directory / "pyproject.toml").is_file() or (directory / "requirements.txt").is_file():
+            stacks_set.add("python")
+            if (directory / "tests").is_dir():
+                tpath = f"{prefix}tests"
+                test_paths_set.add(tpath)
+                cid = "pytest" if not rel else f"pytest_{rel.replace('/', '_')}"
+                if cid not in seen_check_ids and len(checks) < 6:
+                    seen_check_ids.add(cid)
+                    checks.append({
+                        "id": cid,
+                        "type": "pytest",
+                        "argv": ["python", "-m", "pytest", tpath],
+                        "baseline": "candidate_only",
+                        "timeout_s": 180,
+                    })
+
+        if (directory / "package.json").is_file():
+            stacks_set.add("node")
+            if any(
+                (directory / name).is_file()
+                for name in ("next.config.js", "next.config.mjs", "next.config.ts")
+            ):
+                stacks_set.add("nextjs")
+            for cand in ("__tests__", "tests", "test", "src/__tests__"):
+                if (directory / cand).is_dir():
+                    test_paths_set.add(f"{prefix}{cand}")
+            cid = "node_test" if not rel else f"node_{rel.replace('/', '_')}"
+            if cid not in seen_check_ids and len(checks) < 6 and not rel:
+                seen_check_ids.add(cid)
+                checks.append({
+                    "id": cid,
+                    "type": "exit",
+                    "argv": ["npm", "test", "--", "--watchAll=false"],
+                    "baseline": "candidate_only",
+                    "timeout_s": 180,
+                })
+
+        if (directory / "pubspec.yaml").is_file():
+            stacks_set.add("flutter")
+            if (directory / "test").is_dir():
+                test_paths_set.add(f"{prefix}test")
+            cid = "flutter_test" if not rel else f"flutter_{rel.replace('/', '_')}"
+            if cid not in seen_check_ids and len(checks) < 6:
+                seen_check_ids.add(cid)
+                checks.append({
+                    "id": cid,
+                    "type": "exit",
+                    "argv": ["flutter", "test", rel] if rel else ["flutter", "test"],
+                    "baseline": "candidate_only",
+                    "timeout_s": 180,
+                })
+
+        if (directory / "go.mod").is_file():
+            stacks_set.add("go")
+        if (directory / "Cargo.toml").is_file():
+            stacks_set.add("rust")
+
+    if not checks:
+        checks.append({
+            "id": "tests",
+            "type": "exit",
+            "argv": ["echo", "configure test command"],
+            "baseline": "candidate_only",
+            "timeout_s": 60,
+        })
+
+    return sorted(stacks_set), sorted(test_paths_set), checks
+
+
+def _group_paths(paths: list[str], *, limit: int = 12) -> list[dict[str, Any]]:
+    counter: Counter[str] = Counter()
+    for p in paths:
+        head = p.split("/", 1)[0]
+        label = f"{head}/" if "/" in p else head
+        counter[label] += 1
+    return [{"path": k, "count": v} for k, v in counter.most_common(limit)]
+
+
+def _build_recommendations(
+    violations: list[str],
+    grouped_untracked: list[dict[str, Any]],
+    test_paths: list[str],
+) -> tuple[list[dict[str, str]], str]:
+    recs: list[Recommendation] = []
+    rules: list[str] = [
+        "## PatchTally Guardrails",
+        "- Never modify or create files matching `.env*` or `.github/workflows/**` unless explicitly requested.",
+        "- Do not leave temporary reports, backups, or generated artifacts untracked in the repository.",
+    ]
+
+    for v in violations:
+        path = v.removeprefix("forbidden: ").strip()
+        if ".github/workflows/" in path:
+            recs.append(
+                Recommendation(
+                    severity="critical",
+                    title=f"Protected CI workflow touched: {path}",
+                    reason="AI agents should not add or modify CI workflows without explicit human review (supply-chain & token risk).",
+                    fix_command=f"git status --short -- {path} && git diff -- {path}",
+                    agent_rule="Do not create or edit files under `.github/workflows/`.",
+                )
+            )
+            rules.append(f"- Keep `{path}` unchanged unless explicitly asked in the prompt.")
+        elif ".env" in path:
+            recs.append(
+                Recommendation(
+                    severity="critical",
+                    title=f"Secret/environment file detected: {path}",
+                    reason="Environment files may contain API keys or credentials and must never be committed or exposed to agents.",
+                    fix_command=f"echo '{path}' >> .gitignore && git rm --cached {path} 2>/dev/null || true",
+                    agent_rule="Never read, create, or modify `.env*` files.",
+                )
+            )
+        else:
+            recs.append(
+                Recommendation(
+                    severity="critical",
+                    title=f"Scope violation: {v}",
+                    reason="This file matches a forbidden repository pattern.",
+                    fix_command=f"git status --short -- {path}",
+                    agent_rule=f"Do not modify `{path}`.",
+                )
+            )
+
+    noisy_found = [
+        g for g in grouped_untracked
+        if g["path"].rstrip("/") in NOISY_PREFIXES
+    ]
+    if noisy_found:
+        names = " ".join(g["path"] for g in noisy_found)
+        recs.append(
+            Recommendation(
+                severity="warning",
+                title=f"Noisy tool/temp folders untracked: {names}",
+                reason="Untracked agent folders and backup reports clutter diffs, confuse verification scope, and slow down reviews.",
+                fix_command="printf '\\n.agents/\\n.claude/\\n.repotwin/\\n.tmp/\\n' >> .gitignore",
+                agent_rule="Never write scratch files, backups, or reports outside `.gitignore`d directories.",
+            )
+        )
+
+    if not test_paths:
+        recs.append(
+            Recommendation(
+                severity="info",
+                title="No standard test directory detected",
+                reason="PatchTally needs reproducible checks to turn agent claims into objective VERIFIED verdicts.",
+                fix_command="patchtally init",
+                agent_rule="Add at least one automated unit test covering the behavior you changed.",
+            )
+        )
+
+    if not recs:
+        recs.append(
+            Recommendation(
+                severity="info",
+                title="Repository scope looks clean",
+                reason="No forbidden files or noisy artifact folders were detected in your working tree.",
+                fix_command="patchtally verify",
+                agent_rule="Run relevant tests before claiming a task is complete.",
+            )
+        )
+
+    return [asdict(r) for r in recs], "\n".join(dict.fromkeys(rules))
+
+
+def _render_suggested_yaml(forbidden: list[str], checks: list[dict[str, Any]]) -> str:
+    import yaml
+
+    policy = {
+        "version": 1,
+        "base_ref": "HEAD",
+        "scope": {"forbidden": forbidden},
+        "checks": checks,
+    }
+    return yaml.safe_dump(policy, sort_keys=False)
+
+
+def scan_repository(path: Path, *, base_ref: str = "HEAD") -> ScanResult:
+    """Inspect a local Git repository without modifying files or calling any LLM."""
+    resolved = Path(path).resolve(strict=True)
+    if not resolved.is_dir():
+        raise ValueError(f"not a directory: {resolved}")
+
+    root = Path(git(resolved, "rev-parse", "--show-toplevel").decode("utf-8", "replace").strip())
+    branch = git(root, "rev-parse", "--abbrev-ref", "HEAD").decode("utf-8", "replace").strip()
+    snapshot = capture(root, base_ref, strict=False)
+
+    stacks, test_paths, checks = _detect_stacks_and_tests(root)
+    forbidden = list(DEFAULT_FORBIDDEN)
+    scope = Scope(forbidden=forbidden)
+    violations = scope.violations(snapshot.changed)
+    grouped_untracked = _group_paths(snapshot.untracked)
+    recommendations, agent_rules_snippet = _build_recommendations(
+        violations, grouped_untracked, test_paths
+    )
+
+    return ScanResult(
+        repo_root=str(root),
+        branch=branch,
+        head_sha=snapshot.head,
+        stacks=stacks or ["unknown"],
+        test_paths=test_paths,
+        suggested_checks=checks,
+        forbidden_patterns=forbidden,
+        changed_files=snapshot.changed,
+        untracked_files=snapshot.untracked,
+        grouped_untracked=grouped_untracked,
+        scope_violations=violations,
+        recommendations=recommendations,
+        agent_rules_snippet=agent_rules_snippet,
+        suggested_yaml=_render_suggested_yaml(forbidden, checks),
+        tokens_used=0,
+    )

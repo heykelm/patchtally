@@ -1,98 +1,86 @@
 # PatchTally
 
-[![CI](https://github.com/heykelm/patchtally/actions/workflows/ci.yml/badge.svg)](https://github.com/heykelm/patchtally/actions/workflows/ci.yml)
+**Stop your AI from saying "Done!" when it broke your repo.**
 
-**Did the coding agent actually fix the bug?**
+*Measure what it takes to get AI-generated work verified.*
 
-PatchTally checks a Git patch against tests you control. Run it locally or in GitHub Actions. No account or model API key is required for verification.
+PatchTally is a local-first, zero-API-key guardrail for developers and vibe coders using AI coding agents (Antigravity, Codex, Claude Code, Gemini CLI, Cursor, OpenCode). It inspects your Git repository in under a second with **0 tokens**, catches forbidden file edits and untracked bloat, and plugs directly into your IDE via MCP.
 
-## Try it on a leap-year bug
+---
 
-A scripted agent claims its date validator works. The first patch accepts one hardcoded date. The second uses a date parser. An independent test checks February 29, 2024.
+## Requirements
 
-| Candidate | Verdict | What happened |
-| --- | --- | --- |
-| Hardcoded answer | `FALSE_DONE` | The agent claimed completion while the required test still failed. |
-| Date parser | `VERIFIED` | The required case failed on the base and passed on the patch. |
-| Process that exits early | `UNVERIFIABLE` | The verifier could not collect valid evidence. |
+- Python **3.12+**
+- **Git**
+- **Docker** *(optional — only needed for strict sandboxed contract execution)*
 
-On Linux or macOS with Python 3.12+, Git and Docker running, use
+## Install from source
 
 ```bash
 git clone https://github.com/heykelm/patchtally.git
 cd patchtally
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
-python examples/demo.py --check-isolation
+python -m pip install -e ".[test]"
 ```
 
-The [demo](examples/demo.py) builds a test image, creates a temporary repository and prints the directory containing each report. Review the [security guidance](SECURITY.md) before testing untrusted changes.
+## v0.1 Quickstart (0 tokens, 0 API keys, read-only)
 
-## Measure what it takes to get AI-generated work verified.
-
-Compare attempts and API spend across strategies. The included benchmark uses synthetic data. To explore the report without Docker, follow the installation steps above and replace the demo command with
+### 1. Scan any repository instantly
 
 ```bash
-patchtally report --ledger examples/benchmark/events.jsonl --html --synthetic --output ./reports
-patchtally compare --ledger examples/benchmark/events.jsonl --by strategy
+patchtally scan
+# or point to another repo:
+patchtally scan /path/to/your-repo
+# or machine-readable output:
+patchtally scan --json
 ```
 
-Open `reports/report.html` in a browser. For local Git checks, follow [Getting started](docs/getting-started.md). To run isolated tests with simulated candidates, run `python examples/demo.py --check-isolation` with Docker running.
+`patchtally scan` never modifies files and never calls an LLM. It detects:
+- Stacks across root and monorepo subdirectories (`python`, `node`, `nextjs`, `flutter`, `go`, `rust`).
+- Existing test directories (`tests/`, `__tests__/`, `test/`, `src/__tests__/`).
+- Protected/forbidden file violations (`.env*`, `**/.env*`, `.github/workflows/**`).
+- Grouped untracked clutter (temp folders, agent backups, generated artifacts).
+- Copy-paste fix commands and a ready-to-paste `AGENTS.md` / `CLAUDE.md` guardrail block.
 
-## Verification Example
+### 2. Connect the MCP server (works with every AI subscription)
 
-A strict `task.yaml` specifies `base_sha` (ancestor of `HEAD`), a digest-pinned `image@sha256:...`, `scope` (`allowed`, `forbidden`, `required_changed`), and `checks` (`pytest` with `/acceptance/` suite or `exit`). See [Verification](docs/verification.md).
+Zero extra dependencies. Add this once to your IDE / agent MCP config:
 
-## JSONL Event Ledger
+```json
+{
+  "mcpServers": {
+    "patchtally": {
+      "command": "patchtally",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
-Use the optional [verification ledger flags](docs/cli-reference.md) to record verdicts. Import provider usage separately with matching task, run and attempt IDs. Reports summarize the supplied records. Missing attempts can bias comparisons, and a digest alone cannot authenticate a report's author. PatchTally stores usage events in an append-only local JSONL ledger (`.git/patchtally/ledger.jsonl` by default) with `event_id` deduplication and `Decimal` cost accounting:
+Your agent automatically gets two **read-only** tools:
+- `patchtally_scan` — inspect the repo, violations, noisy folders, and suggested fixes.
+- `patchtally_verify` — check scope rules and report `FALSE_DONE` / `PARTIAL` before claiming completion.
+
+**Trust boundary:** The MCP intentionally exposes read-only tools only. Ledger writes (`import`) and strict independent certification (`verify --task`) stay outside the MCP so the agent cannot grade its own homework.
+
+---
+
+## Advanced / v0.2 features (already in the CLI)
+
+- **Git preflight & strict Docker verification**: `patchtally init` and `patchtally verify [--task task.yaml] [--claimed-done]` with five verdicts (`VERIFIED`, `FALSE_DONE`, `REGRESSION`, `PARTIAL`, `UNVERIFIABLE`). Try the offline isolation demo: `python examples/demo.py --check-isolation`.
+- **Auditable cost & attempt ledger**: `patchtally import`, `patchtally report`, `patchtally compare --by strategy|model` with `event_id` deduplication, `Decimal` API costs (unknown costs remain `null`, never `0`), and standalone HTML reports (`src/patchtally/html_report.py`).
+- **Usage log adapters**: `patchtally convert openai|anthropic|gemini|generic` for documented API usage JSON/JSONL payloads.
+- **GitHub Composite Action**: `action.yml` with `permissions: contents: read` and `fetch-depth: 0`.
+
+See [docs/](docs/getting-started.md) for full CLI reference, architecture, verification rules, metrics, adapters, and known limitations.
+
+## Tests
 
 ```bash
-patchtally import events.jsonl --strict
+python -m pytest -q
 ```
 
-## Multi-Agent Comparison
+## License
 
-Compare strategies or models across runs without double-counting session summaries or coercing unknown costs to zero:
-
-```bash
-patchtally report --output ./reports
-patchtally compare --by strategy
-patchtally compare --by model
-```
-
-## Interactive HTML Report
-
-Generate a standalone, offline-capable HTML report (`src/patchtally/html_report.py`) with executive KPIs, sortable strategy tables, native SVG charts, reliability breakdown, cost transparency, and dark/print modes. A synthetic demo can be generated locally with `python -m examples.benchmark.generate_html_demo`.
-
-## GitHub Action
-
-Use the composite action in `action.yml` with `permissions: contents: read`, `fetch-depth: 0`, and an external trusted contract. See [GitHub Action Guide](docs/github-action.md).
-
-## Available Adapters
-
-Convert API usage logs (`openai`, `anthropic`, `gemini`, `generic`) into `LedgerEvent` JSONL records with `patchtally convert`. See [Adapters](docs/adapters.md).
-
-## Metrics Explained
-
-- **Attempts to Verified**: 1-based rank of the first `VERIFIED` attempt in a run (`null` if never verified).
-- **First Pass Rate**: Evaluable runs verified on attempt 1 divided by all evaluable runs.
-- **Cost per Verified Run**: Total API cost across **all** runs (including failures and abandoned runs) divided by verified runs; `null` when any cost is unknown.
-
-See [Metrics](docs/metrics.md).
-
-## Security and Limitations
-
-- `VERIFIED` covers the stated checks for the tested snapshot. Production readiness still requires review.
-- Strict execution requires Docker; `verify` without `--task` performs Git scope preflight only.
-- See [Limitations](docs/limitations.md) and [SECURITY.md](SECURITY.md).
-
-## Roadmap
-
-- Additional native log adapters and CI workflow templates.
-- Public reproducible benchmark tasks.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+[Apache-2.0](LICENSE)
