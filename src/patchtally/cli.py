@@ -13,6 +13,7 @@ from .cli_report import register_report
 from .cli_compare import register_compare
 from .cli_scan import register_scan
 from .cli_mcp import register_mcp
+from .cli_watch import register_watch
 from .contract import Task, parse
 from .gitstate import capture, git, link_violations, repo_root, substantive_changes, summarize_untracked_warnings
 from .claims import read_claims
@@ -28,6 +29,7 @@ register_report(app)
 register_compare(app)
 register_scan(app)
 register_mcp(app)
+register_watch(app)
 
 CONFIG = ".patchtally.yml"
 DEFAULT = """version: 1
