@@ -77,8 +77,29 @@ class Policy(StrictModel):
         return self
 
 
+class RepoCheck(Check):
+    when_changed: list[Text] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def validate_patterns(self):
+        if self.when_changed:
+            Scope(allowed=self.when_changed)
+        return self
+
+
 class RepoPolicy(Policy):
     base_ref: Text
+    checks: list[RepoCheck] = Field(min_length=1)
+
+    def required_checks(self, paths: list[str]) -> list[RepoCheck]:
+        active = [p for p in paths if not self.scope.is_ignored(p)]
+        return [
+            c for c in self.checks
+            if not c.when_changed or any(
+                glob.globmatch(p, c.when_changed, flags=glob.GLOBSTAR | glob.DOTMATCH)
+                for p in active
+            )
+        ]
 
 
 class Budget(StrictModel):

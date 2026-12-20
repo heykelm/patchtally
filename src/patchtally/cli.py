@@ -94,6 +94,7 @@ def verify(task: Optional[Path] = typer.Option(None, "--task"),
         snapshot = capture(root, ref, strict=strict)
         separate_untracked = (not strict) and ref != "HEAD"
         scope_targets = snapshot.tracked if separate_untracked else snapshot.changed
+        checks = contract.checks if strict else contract.required_checks(scope_targets)
         eligible = substantive_changes(root, snapshot) if contract.scope.required_changed else None
         if eligible is not None and separate_untracked:
             eligible = [p for p in eligible if p in set(snapshot.tracked)]
@@ -105,7 +106,8 @@ def verify(task: Optional[Path] = typer.Option(None, "--task"),
                       contract_sha256=sha256(raw).hexdigest(), violations=issues,
                       warnings=warnings,
                       untracked_warning_count=len(active_untracked),
-                      pending_checks=[c.id for c in contract.checks], stage="git_preflight")
+                      required_checks=[c.id for c in checks],
+                      pending_checks=[c.id for c in checks], stage="git_preflight")
         if claims:
             parsed, source = read_claims(claims)
             report["claims_source"] = source
@@ -131,7 +133,7 @@ def verify(task: Optional[Path] = typer.Option(None, "--task"),
                         "cwd": c.cwd,
                         "timeout_s": c.timeout_s,
                     }
-                    for c in contract.checks
+                    for c in checks
                 ],
                 report,
             )

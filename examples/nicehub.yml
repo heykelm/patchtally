@@ -1,0 +1,45 @@
+version: 1
+base_ref: HEAD
+scope:
+  forbidden: ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p8"]
+checks:
+  - id: diff
+    type: exit
+    baseline: candidate_only
+    argv: [git, diff, --check, HEAD]
+    timeout_s: 30
+  - id: backend-test
+    when_changed: [backend, "backend/**"]
+    cwd: backend
+    type: exit
+    baseline: candidate_only
+    argv: [npm, test]
+    timeout_s: 300
+  - id: frontend-lint
+    when_changed: [frontend, "frontend/**"]
+    cwd: frontend
+    type: exit
+    baseline: candidate_only
+    argv: [npm, run, lint]
+    timeout_s: 180
+  - id: frontend-build
+    when_changed: [frontend, "frontend/**"]
+    cwd: frontend
+    type: exit
+    baseline: candidate_only
+    argv: [npm, run, build]
+    timeout_s: 600
+  - id: flutter-analyze
+    when_changed: [flutter, "flutter/**"]
+    cwd: flutter
+    type: exit
+    baseline: candidate_only
+    argv: [flutter, analyze]
+    timeout_s: 300
+  - id: flutter-test
+    when_changed: [flutter, "flutter/**"]
+    cwd: flutter
+    type: exit
+    baseline: candidate_only
+    argv: [flutter, test]
+    timeout_s: 600

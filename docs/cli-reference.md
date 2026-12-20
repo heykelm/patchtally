@@ -18,6 +18,16 @@ Creates `.patchtally.yml` at the repository root without overwriting an existing
 
 ## `patchtally verify`
 Verify candidate scope (daily `.patchtally.yml`) or execute strict Docker checks (`--task`).
+
+In version 1 repository policies, add `when_changed: ["payments/**", "db/**"]`
+to a check to require it only when any non-ignored changed path matches.
+Globs are repository-relative (not relative to `cwd`) and include dotfiles.
+With HEAD, untracked files count; other bases use tracked changes only.
+Checks without this field always apply. Each selected check runs once in policy
+order. Keep an unconditional baseline: zero selected checks yields PARTIAL.
+Strict tasks reject this field. Preview IDs with `verify --no-run-checks`.
+For submodules match the gitlink itself, e.g. `when_changed: ["frontend", "frontend/**"]`;
+use a policy inside the submodule for finer-grained decisions.
 - `--task PATH`: strict `task.yaml` outside the candidate repository.
 - `--claimed-done`: assert task completion for this snapshot.
 - `--claims PATH`: path to `claims.json` or agent summary with `PATCHTALLY_CLAIMS`.
