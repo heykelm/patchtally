@@ -1,0 +1,16 @@
+.venv/
+.pilot/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.db-*
+*.jsonl
+scans.json
+notifications.json
+projects.json
+.env
+.env.*
+!.env.example
+web/node_modules/
+web/dist/

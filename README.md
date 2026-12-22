@@ -138,6 +138,12 @@ patchtally compare --ledger examples/benchmark/events.jsonl --by strategy
 
 Use [adapters](docs/adapters.md) and `patchtally import` to build your own ledger. Unknown API costs stay unknown. [Metrics](docs/metrics.md) explains how attempts and verified runs are counted.
 
+## Optional local dashboard (`dashboard/`)
+
+Prefer a visual interface? `dashboard/` provides an optional, local-only companion UI built on top of `patchtally scan`: native folder picker (`Browse…`), command composer, severity-grouped `Findings`, zero-secret `Fix Handoff`, zero-egress watcher, and opt-in read-only second opinions via locally installed CLIs (`codex`, `claude`, `agy`).
+
+The core `patchtally` CLI, MCP server, and GitHub Action remain zero-Node and zero-database. See [dashboard/README.md](dashboard/README.md).
+
 ## More
 
 [Getting started](docs/getting-started.md) · [CLI reference](docs/cli-reference.md) · [GitHub Action](docs/github-action.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
