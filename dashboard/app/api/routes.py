@@ -585,6 +585,54 @@ def create_router(
             "supported": True,
         }
 
+    @router.post("/projects/init-git", status_code=201, dependencies=[Depends(require_auth)])
+    def init_git_project(payload: dict) -> dict:
+        import subprocess
+
+        raw = str(payload.get("path") or "").strip()
+        if not raw:
+            raise HTTPException(status_code=422, detail="repository path is required")
+        target = Path(raw).expanduser().resolve()
+        if not target.is_dir():
+            raise HTTPException(status_code=422, detail=f"directory not found: {target}")
+        if not (target / ".git").exists():
+            # Create a minimal .gitignore if missing so secrets/dependencies are not staged by accident.
+            gitignore = target / ".gitignore"
+            if not gitignore.exists():
+                gitignore.write_text(
+                    ".env\n.env.*\n!.env.example\nnode_modules/\n.venv/\n__pycache__/\ndist/\nbuild/\n",
+                    encoding="utf-8",
+                )
+            subprocess.run(["git", "init", "-b", "main"], cwd=target, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "local@patchtally.dev"], cwd=target, check=True)
+            subprocess.run(["git", "config", "user.name", "PatchTally Local"], cwd=target, check=True)
+            subprocess.run(["git", "add", ".gitignore"], cwd=target, check=False, capture_output=True)
+            subprocess.run(
+                ["git", "commit", "--allow-empty", "-m", "chore: initialize local PatchTally safety net"],
+                cwd=target,
+                check=False,
+                capture_output=True,
+            )
+        project_id = str(payload.get("project_id") or target.name).strip()
+        if not project_id or "," in project_id or "=" in project_id or "/" in project_id:
+            raise HTTPException(status_code=422, detail="invalid project name")
+        with projects_lock:
+            extra = _load_extra_projects()
+            extra[project_id] = str(target)
+            _save_extra_projects(extra)
+        if watcher is not None:
+            watcher.project_paths[project_id] = str(target)
+        return {
+            "project_id": project_id,
+            "allowed": True,
+            "scan_available": True,
+            "has_git": True,
+            "last_scan_at": None,
+            "last_scan_id": None,
+            "last_violation_count": None,
+            "last_finding_count": None,
+        }
+
     @router.post("/projects", status_code=201, dependencies=[Depends(require_auth)])
     def add_project(payload: dict) -> dict:
         raw = str(payload.get("path") or "").strip()

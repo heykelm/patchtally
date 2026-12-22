@@ -347,6 +347,11 @@ function ScanDetailPanel({
             </button>
             <SourcePill source={scan.source || "DETERMINISTIC"} />
             <span className="pill">0 tokens</span>
+            {(scan.scope_violations || []).length === 0 && issueCount === 0 ? (
+              <span className="pill pill-ok">Ready to ship</span>
+            ) : (
+              <span className="pill pill-warning">Needs review</span>
+            )}
           </div>
           <h1>{scan.project_id}</h1>
           <p>
@@ -404,21 +409,21 @@ function ScanDetailPanel({
           <span className="kpi-sub">Auto-detected</span>
         </div>
         <div className="kpi">
-          <span className="kpi-label">Changed files</span>
+          <span className="kpi-label">Modified files</span>
           <span className="kpi-value tabular">{(scan.changed_files || []).length.toLocaleString()}</span>
-          <span className="kpi-sub">Tracked modifications</span>
+          <span className="kpi-sub">Edited since last save</span>
         </div>
         <div className="kpi">
-          <span className="kpi-label">Untracked files</span>
+          <span className="kpi-label">New unsaved files</span>
           <span className="kpi-value tabular">{(scan.untracked_files || []).length.toLocaleString()}</span>
-          <span className="kpi-sub">Outside Git index</span>
+          <span className="kpi-sub">Not tracked yet</span>
         </div>
         <div className="kpi">
-          <span className="kpi-label">Scope violations</span>
+          <span className="kpi-label">Risky / protected files</span>
           <span className={"kpi-value tabular " + ((scan.scope_violations || []).length > 0 ? "critical" : "ok")}>
             {(scan.scope_violations || []).length}
           </span>
-          <span className="kpi-sub">Protected paths touched</span>
+          <span className="kpi-sub">Keys, CI workflows, blocked paths</span>
         </div>
       </section>
 
@@ -850,12 +855,29 @@ function AddProjectModal({ close, request, onAdded }) {
       if (!alias.trim() && res.name) setAlias(res.name);
       setGitHint(Boolean(res.has_git));
       if (!res.has_git) {
-        setErr("Selected folder has no .git directory. Choose a Git repository root.");
+        setErr("No local Git history yet. Click 'Enable safety net' below to track changes safely (no GitHub needed).");
       }
     } catch (error) {
       setErr(error.message || "Could not open folder picker.");
     } finally {
       setBrowsing(false);
+    }
+  }
+
+  async function initSafetyNet() {
+    if (!repoPath.trim() || busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const payload = { path: repoPath.trim() };
+      if (alias.trim()) payload.project_id = alias.trim();
+      const created = await request("/projects/init-git", payload);
+      await onAdded(created.project_id);
+      close();
+    } catch (error) {
+      setErr(error.message || "Could not initialize local safety net.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -941,10 +963,21 @@ function AddProjectModal({ close, request, onAdded }) {
             {err}
           </div>
         )}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="btn btn-secondary" onClick={close}>
             Cancel
           </button>
+          {gitHint === false && repoPath.trim() && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={initSafetyNet}
+            >
+              <ShieldCheck style={{ width: 14, height: 14 }} />
+              {busy ? "Setting up…" : "Enable safety net"}
+            </button>
+          )}
           <button type="submit" className="btn btn-primary" disabled={busy || !repoPath.trim()}>
             <Plus style={{ width: 14, height: 14 }} />
             {busy ? "Adding…" : "Add repository"}

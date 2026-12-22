@@ -167,3 +167,24 @@ def test_add_local_project_registers_and_scans(tmp_path: Path) -> None:
     scan = client.post("/scan", json={"project_id": "custom-app"}, headers=headers)
     assert scan.status_code == 200
     assert scan.json()["project_id"] == "custom-app"
+
+
+def test_init_git_project_for_non_git_folder(tmp_path: Path) -> None:
+    base_repo = tmp_path / "base"
+    plain_folder = tmp_path / "my-shop"
+    _init_temp_repo(base_repo)
+    plain_folder.mkdir()
+    (plain_folder / ".env").write_text("SECRET=do-not-commit\n", encoding="utf-8")
+    (plain_folder / "index.html").write_text("<h1>Shop</h1>\n", encoding="utf-8")
+
+    client, headers = _make_client(tmp_path, base_repo)
+    resp = client.post("/projects/init-git", json={"path": str(plain_folder)}, headers=headers)
+    assert resp.status_code == 201
+    assert resp.json()["project_id"] == "my-shop"
+    assert (plain_folder / ".git").exists()
+    assert (plain_folder / ".gitignore").exists()
+    assert ".env" in (plain_folder / ".gitignore").read_text(encoding="utf-8")
+
+    scan = client.post("/scan", json={"project_id": "my-shop"}, headers=headers)
+    assert scan.status_code == 200
+    assert scan.json()["project_id"] == "my-shop"
