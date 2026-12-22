@@ -2,6 +2,8 @@
 
 # PatchTally
 
+> **Don’t trust ‘Done.’ Verify it.**
+
 **Runs before code review.** PatchTally is a deterministic, zero-LLM, zero-token verification layer that checks whether a coding agent actually did the job: declared checks pass, forbidden and out-of-scope files stay untouched, and completion claims are not `FALSE_DONE`. It also tracks honest agent reliability and cost-to-verified from local run history.
 
 **Scan · Verify · Measure**
@@ -60,7 +62,7 @@ Once PatchTally is published on PyPI, `uvx patchtally mcp` can be used directly.
 
 Reload the client after saving. The agent can then call `patchtally_scan` and `patchtally_verify` with the repository `path`. Compact results omit local filenames by default. See [MCP](docs/mcp.md) and [privacy](docs/privacy.md).
 
-MCP verify is read-only. It checks Git scope against `.patchtally.yml` or built-in defaults, records `claimed_done`, and returns a verdict such as `FALSE_DONE`. It does not execute tests. Independent test execution uses the Docker workflow below.
+Use MCP verification only with trusted projects. It runs configured or detected commands locally. Use `patchtally_scan` for inspection without executing project checks.
 
 ### Global rule (paste once)
 
@@ -112,7 +114,18 @@ python examples/demo.py --check-isolation
 | `VERIFIED` | The same test fails on the base commit and passes after the fix. |
 | `UNVERIFIABLE` | The candidate exits before the test runner can finish. |
 
-In your own repository, `patchtally init` creates a policy. Plain `patchtally verify` previews scope and pending checks. For actual test execution, supply a [trusted task and acceptance suite](docs/verification.md) with `patchtally verify --task /trusted/task.yaml`. A verdict covers the declared checks. Read the [limitations](docs/limitations.md) before relying on it.
+In your own Git repository, start with the following commands.
+
+```bash
+patchtally init
+patchtally verify --no-run-checks
+# Review .patchtally.yml and project scripts before running them locally.
+patchtally verify
+```
+
+Even without unit tests, PatchTally can use type checks, lint, builds or a Git whitespace check. Terminal failures include a fix prompt. Review it before sharing. Redirected output stays JSON. See [init options](docs/cli-reference.md) for editor rules and the opt-in pre-push hook.
+
+For isolated verification, supply a [trusted task and acceptance suite](docs/verification.md) with `patchtally verify --task /trusted/task.yaml`. A verdict covers the declared checks. Read the [limitations](docs/limitations.md) before relying on it.
 
 ## 3. Measure attempts and costs
 

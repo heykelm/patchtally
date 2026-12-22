@@ -28,6 +28,48 @@ def repo(tmp_path, monkeypatch):
     return tmp_path
 
 
+def test_path_checks_cli_and_read_only_mcp(repo):
+    import sys
+    from patchtally.mcp_server import handle_request
+
+    check = dict(type="exit", baseline="candidate_only", timeout_s=10,
+                 argv=[sys.executable, "-c", "from pathlib import Path; Path('ran').touch()"])
+    policy = dict(version=1, base_ref="HEAD", scope={"ignore": ["tmp/**"]}, checks=[
+        dict(check, id="always"),
+        dict(check, id="python", when_changed=["**/*.py", "source.*"]),
+        dict(check, id="payments", when_changed=["payments/**"]),
+        dict(check, id="unused", when_changed=["tmp/**", "backend"]),
+    ])
+    (repo / ".patchtally.yml").write_text(yaml.safe_dump(policy))
+    (repo / "source.py").unlink()
+    for folder in ("payments", "tmp"):
+        (repo / folder).mkdir()
+        (repo / folder / ".new").touch()
+    expected = ["always", "python", "payments"]
+    for name in ("patchtally_scan", "patchtally_verify"):
+        response = handle_request({"id": 1, "method": "tools/call", "params": {
+            "name": name, "arguments": {"path": str(repo)},
+        }})["result"]
+        assert not response.get("isError")
+        if name == "patchtally_verify":
+            assert json.loads(response["content"][0]["text"])["pending_checks"] == expected
+    preview = json.loads(runner.invoke(app, ["verify", "--no-run-checks"]).stdout)
+    assert preview["pending_checks"] == expected
+    assert not (repo / "ran").exists()
+    actual = json.loads(runner.invoke(app, ["verify"]).stdout)
+    assert [c["id"] for c in actual["checks"]] == expected
+    assert actual["status"] == "VERIFIED"
+    assert (repo / "ran").exists()
+
+
+@pytest.mark.parametrize("patterns", [[], ["../outside"], ["/absolute"]])
+def test_reject_invalid_when_changed(patterns):
+    policy = yaml.safe_load(DEFAULT)
+    policy["checks"][0]["when_changed"] = patterns
+    with pytest.raises(ValueError):
+        parse(yaml.safe_dump(policy), benchmark=False)
+
+
 def test_init_once(repo):
     assert runner.invoke(app, ["init"]).exit_code == 0
     config = repo / ".patchtally.yml"

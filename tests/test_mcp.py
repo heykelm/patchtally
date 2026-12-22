@@ -178,7 +178,7 @@ def test_mcp_process_recovers_after_invalid_json():
     assert ping["id"] == 1 and ping["result"] == {}
 
 
-def test_mcp_verify_returns_verified_with_policy_cwd_and_ignores_untracked_on_base_ref(tmp_path: Path) -> None:
+def test_mcp_verify_leaves_policy_pending_and_ignores_untracked_on_base_ref(tmp_path: Path) -> None:
     from patchtally.mcp_server import handle_request
 
     repo = tmp_path / "mono"
@@ -228,9 +228,9 @@ def test_mcp_verify_returns_verified_with_policy_cwd_and_ignores_untracked_on_ba
         },
     })
     data = json.loads(resp["result"]["content"][0]["text"])
-    assert data["status"] == "VERIFIED"
-    assert data["checks_run"] == 1
-    assert data["checks_passed"] == 1
+    assert data["status"] == "PARTIAL"
+    assert data["pending_checks"] == ["sub_unit"]
+    assert data["checks_run"] == data["checks_passed"] == 0
     assert data["scope_violation_count"] == 0
     assert data["untracked_warning_count"] == 1
 
@@ -260,7 +260,7 @@ def test_mcp_verify_zero_checks_returns_partial_never_verified(tmp_path: Path) -
     assert data["status"] == "PARTIAL"
 
 
-def test_mcp_verify_groups_untracked_warnings_and_reports_failed_checks(tmp_path: Path) -> None:
+def test_mcp_verify_groups_untracked_warnings_and_reports_pending_checks(tmp_path: Path) -> None:
     from patchtally.mcp_server import handle_request
 
     repo = tmp_path / "mono_warn"
@@ -303,9 +303,9 @@ def test_mcp_verify_groups_untracked_warnings_and_reports_failed_checks(tmp_path
         },
     })
     full_data = json.loads(resp["result"]["content"][0]["text"])
-    assert full_data["status"] == "FALSE_DONE"
-    assert full_data["failed_checks"] == ["fail_unit"]
-    assert "boom_err_line" in full_data["checks"][0]["output_excerpt"]
+    assert full_data["status"] == "PARTIAL"
+    assert full_data["pending_checks"] == ["fail_unit"]
+    assert full_data["checks"] == []
     assert full_data["untracked_warning_count"] == 55
     assert len(full_data["warnings"]) == 20
     assert full_data["warnings"][0] == "untracked: scratch/ (30 files)"
@@ -319,6 +319,7 @@ def test_mcp_verify_groups_untracked_warnings_and_reports_failed_checks(tmp_path
         },
     })
     compact = json.loads(compact_resp["result"]["content"][0]["text"])
-    assert compact["failed_checks"] == ["fail_unit"]
-    assert "boom_err_line" in compact["check_errors"]["fail_unit"]
+    assert compact["failed_checks"] == []
+    assert compact["check_errors"] == {}
+    assert compact["pending_checks"] == ["fail_unit"]
     assert compact["untracked_warning_count"] == 55

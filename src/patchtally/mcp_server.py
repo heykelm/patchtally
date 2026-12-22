@@ -12,8 +12,9 @@ import yaml
 
 from .contract import Scope, Task, parse
 from .gitstate import capture, git, link_violations, substantive_changes, summarize_untracked_warnings
+from .leaks import leak_violations, redact_values
 from .scanner import DEFAULT_FORBIDDEN, scan_repository
-from .verifier import execute_repo_check, verdict
+from .verifier import verdict
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "patchtally", "version": version("patchtally")}
@@ -99,10 +100,7 @@ def _run_verify_tool(args: dict[str, Any]) -> dict[str, Any]:
         issues.extend(link_violations(root, [p for p in scope_targets if not scope.is_ignored(p)]))
         warnings = summarize_untracked_warnings(active_untracked) if separate_untracked else []
         untracked_warning_count = len(active_untracked) if separate_untracked else 0
-        checks_to_run = [
-            {"id": c.id, "type": c.type, "argv": list(c.argv), "cwd": c.cwd, "timeout_s": c.timeout_s}
-            for c in contract.checks
-        ]
+        required = [c.id for c in contract.required_checks(scope_targets)]
     else:
         ref = str(explicit_ref or "HEAD")
         scan = scan_repository(root, base_ref=ref)
@@ -114,20 +112,22 @@ def _run_verify_tool(args: dict[str, Any]) -> dict[str, Any]:
         issues.extend(link_violations(root, scope_targets))
         warnings = summarize_untracked_warnings(snapshot.untracked) if separate_untracked else []
         untracked_warning_count = len(snapshot.untracked) if separate_untracked else 0
-        checks_to_run = list(scan.suggested_checks)
+        required = [c["id"] for c in scan.suggested_checks]
 
-    executed_checks = [execute_repo_check(root, chk) for chk in checks_to_run]
+    leaks = leak_violations(root, snapshot, untracked_env=not separate_untracked)
+    issues = list(dict.fromkeys([*issues, *leaks]))
     report = {
         "mode": "repo",
         "claimed_done": claimed_done,
         "violations": issues,
         "warnings": warnings,
         "untracked_warning_count": untracked_warning_count,
-        "pending_checks": [],
+        "required_checks": required,
+        "pending_checks": required,
         "changed": snapshot.changed,
         "tracked_changed": snapshot.tracked,
         "untracked": snapshot.untracked,
-        "checks": executed_checks,
+        "checks": [],
     }
     report["status"] = verdict(report, None)
     return report
@@ -200,6 +200,8 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
                     "scope_violation_count": len(report["violations"]),
                     "untracked_warning_count": report.get("untracked_warning_count", len(report.get("warnings", []))),
                     "pending_check_count": len(report["pending_checks"]),
+                    "pending_checks": report["pending_checks"],
+                    "required_checks": report["required_checks"],
                     "checks_run": len(report["checks"]),
                     "checks_passed": sum(1 for c in report["checks"] if c["status"] == "PASS"),
                     "failed_checks": report.get("failed_checks", []),
@@ -219,7 +221,7 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
                 "jsonrpc": "2.0",
                 "id": msg_id,
                 "result": {
-                    "content": [{"type": "text", "text": json.dumps(data, separators=(",", ":"))}],
+                    "content": [{"type": "text", "text": json.dumps(redact_values(data), separators=(",", ":"))}],
                     "isError": False,
                 },
             }

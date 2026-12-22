@@ -1,6 +1,10 @@
 # What leaves your machine?
 
-Scan uses Git and local filesystem metadata. It calls no model. Sensitive file detection matches changed path names, including untracked files visible to Git. Ignored untracked files and unchanged secrets can escape detection. Use a dedicated secret scanner for file contents.
+Scan and verification inspect added Git lines, including staged changes, and read untracked text files visible to Git. No model is called. Rules look for private key headers and recognizable Stripe, GitHub, AWS and OpenAI credentials. A content finding reports the path, line number and rule. Binary files, ignored untracked files, unchanged lines and unfamiliar credential formats may escape detection. Use a dedicated secret scanner for wider coverage.
+
+The built-in environment-file check exempts .env.example and .env.sample from name checks. Their contents are still scanned. Existing scope policies, including the scanner's broad .env* rule, can independently forbid those paths. MCP comparisons against an explicit non-HEAD base retain the existing untracked-file warning behavior.
+
+Local verification, including MCP verification, can run project scripts with your permissions. Diagnostic tails may contain private information outside the recognized patterns. Inspect the output before sharing it.
 
 The CLI and full MCP responses can include local paths, branch names, check IDs and sensitive filenames. Review output before sharing it or uploading CI artifacts. Treat repository names and file paths as untrusted text. Inspect suggested commands before running them from the repository root in a POSIX shell.
 

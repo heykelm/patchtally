@@ -8,6 +8,7 @@ from typing import Any
 from . import sandbox
 from .claims import Claims
 from .contract import Task
+from .leaks import redact
 
 
 def _required_nodes(check):
@@ -99,7 +100,7 @@ def verdict(report, claims):
 
 def _failure_snippet(stdout: bytes, stderr: bytes, *, limit: int = 500) -> str:
     raw = stderr if stderr.strip() else stdout
-    text = raw.decode("utf-8", "replace").strip()
+    text = redact(raw.decode("utf-8", "replace").strip())
     if not text:
         return ""
     if len(text) <= limit:
@@ -151,7 +152,7 @@ def execute_repo_check(root: Path, check: dict[str, Any]) -> dict[str, Any]:
             "base": None,
             "candidate": {"status": "UNKNOWN"},
             "exit_code": None,
-            "output_excerpt": str(exc)[:500],
+            "output_excerpt": redact(str(exc))[:500],
         }
     except subprocess.TimeoutExpired:
         return {

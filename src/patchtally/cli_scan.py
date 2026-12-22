@@ -8,6 +8,7 @@ from typing import Optional
 
 import typer
 
+from .leaks import redact
 from .scanner import scan_repository
 
 
@@ -19,7 +20,7 @@ def register_scan(app: typer.Typer) -> None:
     """Register the `scan` command on the given Typer application."""
 
     def display(text: str, *, err: bool = False) -> None:
-        typer.echo("".join(c if c.isprintable() else ascii(c)[1:-1] for c in text), err=err)
+        typer.echo("".join(c if c.isprintable() else ascii(c)[1:-1] for c in redact(text)), err=err)
 
     @app.command("scan")
     def scan_cmd(
@@ -39,7 +40,7 @@ def register_scan(app: typer.Typer) -> None:
             result = scan_repository(target, base_ref=base_ref)
         except (OSError, ValueError) as exc:
             if as_json:
-                typer.echo(json.dumps({"status": "ERROR", "error": str(exc)}, indent=2))
+                typer.echo(json.dumps({"status": "ERROR", "error": redact(str(exc))}, indent=2))
             else:
                 display(f"Error: {exc}", err=True)
             raise typer.Exit(2)

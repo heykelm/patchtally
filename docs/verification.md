@@ -5,12 +5,12 @@
 1. **REGRESSION**: A previously passing baseline test failed on the candidate. Priority 1 verdict; also triggers `false_done` when completion was claimed.
 2. **FALSE_DONE**: Completion was claimed (`--claimed-done` or `claims.json`) or a specific claim was contradicted while mandatory checks or scope rules failed.
 3. **UNVERIFIABLE**: Decisive proof is unavailable (Docker error, missing/ambiguous Git base, collection failure, or invalid configuration). Never treated as success.
-4. **PARTIAL**: Contract is incomplete without a false completion claim or regression (also returned by daily `verify` without `--task`).
+4. **PARTIAL**: Contract is incomplete without a false completion claim or regression (for example, checks are still pending).
 5. **VERIFIED**: All mandatory checks passed on the candidate with no contradictions or scope violations.
 
 ## Limits of `VERIFIED`
 
-`VERIFIED` certifies only that the explicit contract checks passed for that exact Git snapshot and pinned image digest. It does not guarantee production readiness, security outside the test suite, or requirements not covered by acceptance tests.
+Local `VERIFIED` covers the configured checks run on the working tree. Strict verification additionally records the frozen snapshot and pinned image digest. It does not guarantee production readiness, security outside the test suite, or requirements not covered by acceptance tests.
 
 ## YAML Contracts & `claims.json`
 

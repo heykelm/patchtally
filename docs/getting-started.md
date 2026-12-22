@@ -27,7 +27,7 @@ patchtally init
 patchtally verify
 ```
 
-`patchtally init` creates `.patchtally.yml` without overwriting an existing file. Running `patchtally verify` without `--task` previews scope violations and pending checks (exiting with code `1` for `PARTIAL`/`FALSE_DONE` or `2` for `UNVERIFIABLE`).
+`patchtally init` creates `.patchtally.yml` without overwriting an existing file. Review its commands before running them locally in a trusted project. Use `patchtally verify --no-run-checks` to preview scope, leaks and pending checks. See [the CLI reference](cli-reference.md) for editor rules, the optional Git hook and output formats.
 
 For strict verification with Docker isolation and independent acceptance tests, pass `--task`:
 

@@ -31,7 +31,7 @@ patchtally scan "$demo" --fail-on critical
 
 Both scans should flag the filename. The first exits 0 and the second exits 1. The scanner matches names and does not inspect the contents for secrets.
 
-With Docker running, try `python examples/demo.py --check-isolation` from the project root. Expect `FALSE_DONE`, `VERIFIED`, then `UNVERIFIABLE`. The first image build may download dependencies. Plain `patchtally verify` previews scope and pending checks. Strict verification requires a [trusted task](verification.md) and a local image pinned by digest.
+With Docker running, try `python examples/demo.py --check-isolation` from the project root. Expect `FALSE_DONE`, `VERIFIED`, then `UNVERIFIABLE`. The first image build may download dependencies. `patchtally verify --no-run-checks` previews scope and pending checks. Strict verification requires a [trusted task](verification.md) and a local image pinned by digest.
 
 ## Upgrading from the alpha
 

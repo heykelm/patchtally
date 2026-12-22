@@ -11,13 +11,40 @@ Exit 1 indicates a scope violation or, with `--fail-on critical`, any critical r
 Start the [stdio server](mcp.md). See [privacy](privacy.md) before using full output.
 
 ## `patchtally init`
-Creates `.patchtally.yml` at the repository root without overwriting an existing file.
-- Exit `0`: created.
+Creates `.patchtally.yml` at the Git root. Detection inspects the root and two subdirectory levels, skipping nested Git repositories, hidden folders and common generated directories. It never installs dependencies or runs project scripts. Review the generated commands and install the project tools before verification.
+
+| Detected project | Checks |
+| --- | --- |
+| Node | Package scripts in typecheck, lint, build and test order. A tsc script or tsconfig can supply the type check. Placeholder npm tests are skipped. The nearest packageManager declaration or lockfile selects pnpm, Yarn, Bun or npm. |
+| Python | Pytest when matching test files exist, then Ruff and mypy when configured or available. |
+| Shopify theme | `shopify theme check` when the CLI is on PATH. Otherwise init suggests installing it. |
+| Rust or Go | `cargo check` or `go test ./...`. |
+| No runnable checks | `git diff --check HEAD --` for whitespace errors and conflict markers in tracked changes. A pass here provides no functional test coverage. |
+
+- `--force` replaces only the policy.
+- `--install-rule` manages two lines in CLAUDE.md or, when .cursor exists, .cursor/rules/patchtally.mdc. It updates both if CLAUDE.md already exists alongside .cursor.
+- `--install-hook` installs a POSIX pre-push hook if the hook path is free. Keep `patchtally` on PATH. It checks outgoing commits for leaks and runs local checks on the current checkout. A new remote branch uses local remote-tracking refs to exclude known commits. Existing hooks remain untouched.
+- Both installation flags can be repeated without replacing the policy.
+- Exit `0`: policy created or requested integration handled.
 - Exit `1`: `.patchtally.yml` already exists.
 - Exit `2`: not inside a Git repository or OS error.
 
 ## `patchtally verify`
-Verify candidate scope (daily `.patchtally.yml`) or execute strict Docker checks (`--task`).
+Run the commands from `.patchtally.yml` locally in a trusted working tree, or execute strict Docker checks with `--task`. Default output is human-readable on a terminal and JSON when redirected.
+
+In version 1 repository policies, add `when_changed: ["payments/**", "db/**"]`
+to a check to require it only when any non-ignored changed path matches.
+Globs are repository-relative (not relative to `cwd`) and include dotfiles.
+With HEAD, untracked files count; other bases use tracked changes only.
+Checks without this field always apply. Each selected check runs once in policy
+order. Keep an unconditional baseline: zero selected checks yields PARTIAL.
+Strict tasks reject this field. Preview IDs with `verify --no-run-checks`.
+For submodules match the gitlink itself, e.g. `when_changed: ["frontend", "frontend/**"]`;
+use a policy inside the submodule for finer-grained decisions.
+
+- `--human` or `--json` selects output explicitly. Failed commands include a shell-quoted command and a short diagnostic tail when available. Review generated prompts before sharing.
+- `--no-run-checks` previews local scope, leaks and pending checks. Strict tasks still run in Docker.
+- The built-in leak check examines added lines and visible untracked text. A finding blocks success even with `--no-run-checks` and skips local project commands. See [privacy](privacy.md).
 - `--task PATH`: strict `task.yaml` outside the candidate repository.
 - `--claimed-done`: assert task completion for this snapshot.
 - `--claims PATH`: path to `claims.json` or agent summary with `PATCHTALLY_CLAIMS`.
