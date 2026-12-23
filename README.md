@@ -14,6 +14,34 @@ An agent says a fix is done. Which files changed? Did the failing test actually 
 
 Free for everyone under [Apache-2.0](LICENSE). All features are included. No account, API key or model subscription required. See the [0.1.0b1 beta guide](docs/beta.md) for a five-minute trial and feedback instructions.
 
+## Choose your version (`v0.1` vs `v0.2`)
+
+PatchTally ships as **one repository** with two ways to use it — pick the one that fits your workflow:
+
+| Version | Best for | What's included | GitHub required? |
+| --- | --- | --- | --- |
+| **`v0.1`** *(tag [`v0.1.0b1`](https://github.com/heykelm/patchtally/releases/tag/v0.1.0b1))* | Devs who want the lightest guardrail inside their IDE or CI | `patchtally scan`, `verify`, `mcp` (Cursor / Codex / Antigravity), `watch` (0-egress OS notifications), GitHub Action | No (optional for PR Action) |
+| **`v0.2`** *(branch `feat/v0.2-init-vibecoder`)* | Vibe coders & teams who want zero-config setup and a visual local workspace | Everything in `v0.1` **plus** `patchtally init`, leak detection & redaction, read-only MCP verify, and the optional local [`dashboard/`](dashboard/README.md) (`Browse…`, 1-click local Git safety net, `Ready to ship` / `Needs review`, `Fix Handoff`, opt-in read-only CLI second opinion) | **No** (100% local) |
+
+### Quick start — `v0.1` (CLI + MCP, zero Node)
+
+```bash
+uvx --from git+https://github.com/heykelm/patchtally.git@v0.1.0b1 patchtally scan /path/to/repo
+uvx --from git+https://github.com/heykelm/patchtally.git@v0.1.0b1 patchtally watch /path/to/repo
+```
+
+### Quick start — `v0.2` (CLI + optional visual Dashboard)
+
+```bash
+git clone -b feat/v0.2-init-vibecoder https://github.com/heykelm/patchtally.git
+cd patchtally/dashboard
+python3 -m venv .venv && .venv/bin/pip install -e .. -e .
+npm --prefix web ci && npm --prefix web run build
+./start.command
+```
+
+> Open `http://127.0.0.1:8724`, paste the printed token, and click **Add repository… → Browse…** (no GitHub account required — non-Git folders get a 1-click **Enable safety net** button).
+
 ## MCP Quickstart (Cursor, Codex, Antigravity)
 
 Connect PatchTally in under 60 seconds. These configs need no clone and no virtualenv. Install [uv](https://docs.astral.sh/uv/) so `uvx` is on `PATH`. PatchTally needs Git and Python 3.12+.
