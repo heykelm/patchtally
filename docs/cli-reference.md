@@ -41,7 +41,6 @@ order. Keep an unconditional baseline: zero selected checks yields PARTIAL.
 Strict tasks reject this field. Preview IDs with `verify --no-run-checks`.
 For submodules match the gitlink itself, e.g. `when_changed: ["frontend", "frontend/**"]`;
 use a policy inside the submodule for finer-grained decisions.
-
 - `--human` or `--json` selects output explicitly. Failed commands include a shell-quoted command and a short diagnostic tail when available. Review generated prompts before sharing.
 - `--no-run-checks` previews local scope, leaks and pending checks. Strict tasks still run in Docker.
 - The built-in leak check examines added lines and visible untracked text. A finding blocks success even with `--no-run-checks` and skips local project commands. See [privacy](privacy.md).
