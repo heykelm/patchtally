@@ -12,6 +12,7 @@ import yaml
 
 from .contract import Scope, Task, parse
 from .gitstate import capture, git, link_violations, substantive_changes, summarize_untracked_warnings
+from .leaks import leak_violations, redact_values
 from .scanner import DEFAULT_FORBIDDEN, scan_repository
 from .verifier import verdict
 
@@ -113,6 +114,8 @@ def _run_verify_tool(args: dict[str, Any]) -> dict[str, Any]:
         untracked_warning_count = len(snapshot.untracked) if separate_untracked else 0
         required = [c["id"] for c in scan.suggested_checks]
 
+    leaks = leak_violations(root, snapshot, untracked_env=not separate_untracked)
+    issues = list(dict.fromkeys([*issues, *leaks]))
     report = {
         "mode": "repo",
         "claimed_done": claimed_done,
@@ -218,7 +221,7 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
                 "jsonrpc": "2.0",
                 "id": msg_id,
                 "result": {
-                    "content": [{"type": "text", "text": json.dumps(data, separators=(",", ":"))}],
+                    "content": [{"type": "text", "text": json.dumps(redact_values(data), separators=(",", ":"))}],
                     "isError": False,
                 },
             }

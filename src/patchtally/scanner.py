@@ -12,6 +12,7 @@ from typing import Any
 
 from .contract import Scope
 from .gitstate import capture, git
+from .leaks import leak_violations, redact_values
 
 
 DEFAULT_FORBIDDEN = [".env*", "**/.env*", ".github/workflows/**"]
@@ -68,10 +69,10 @@ class ScanResult:
     tokens_used: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        return redact_values(asdict(self))
 
 
-def _iter_scan_dirs(root: Path, *, max_depth: int = 2) -> list[Path]:
+def _iter_scan_dirs(root: Path, *, max_depth: int = 2, skip_repos: bool = False) -> list[Path]:
     dirs: list[Path] = [root]
     queue: list[tuple[Path, int]] = [(root, 0)]
     while queue:
@@ -86,6 +87,8 @@ def _iter_scan_dirs(root: Path, *, max_depth: int = 2) -> list[Path]:
             if not entry.is_dir() or entry.is_symlink():
                 continue
             if entry.name in SKIP_DIRS or entry.name.startswith("."):
+                continue
+            if skip_repos and (entry / ".git").exists():
                 continue
             dirs.append(entry)
             queue.append((entry, depth + 1))
@@ -298,7 +301,14 @@ def _build_recommendations(
 
     for v in violations:
         path = v.removeprefix("forbidden: ")
-        if ".github/workflows/" in path:
+        if v.startswith("secret: "):
+            recs.append(Recommendation(
+                severity="critical", title=v,
+                reason="A changed line matches a credential pattern.",
+                fix_command="git --no-optional-locks status --short",
+                agent_rule="Remove the credential and rotate it if exposed.",
+            ))
+        elif ".github/workflows/" in path:
             recs.append(
                 Recommendation(
                     severity="critical",
@@ -431,7 +441,7 @@ def scan_repository(path: Path, *, base_ref: str = "HEAD") -> ScanResult:
     stacks, test_paths, checks = _detect_stacks_and_tests(root)
     forbidden = list(DEFAULT_FORBIDDEN)
     scope = Scope(forbidden=forbidden)
-    violations = scope.violations(snapshot.changed)
+    violations = list(dict.fromkeys([*scope.violations(snapshot.changed), *leak_violations(root, snapshot)]))
     grouped_untracked = _group_paths(snapshot.untracked)
     nested_repos = _detect_nested_repos(root)
     sensitive_hits, sensitive_count = _detect_sensitive_hits(snapshot.changed)
