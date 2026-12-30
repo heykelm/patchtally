@@ -14,6 +14,7 @@ from .cli_report import register_report
 from .cli_compare import register_compare
 from .cli_scan import register_scan
 from .cli_mcp import register_mcp
+from .cli_daemon import register_daemon
 from .cli_watch import register_watch
 from .console import human_verdict
 from .contract import Task, parse
@@ -33,6 +34,7 @@ register_report(app)
 register_compare(app)
 register_scan(app)
 register_mcp(app)
+register_daemon(app)
 register_watch(app)
 
 CONFIG = ".patchtally.yml"
