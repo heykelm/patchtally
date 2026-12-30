@@ -11,8 +11,11 @@ from typing import Any, TextIO
 import yaml
 
 from .contract import Scope, Task, parse
+from .daemon import default_state_dir, fingerprint_repo, record_claim, run_daemon
 from .gitstate import capture, git, link_violations, substantive_changes, summarize_untracked_warnings
 from .leaks import leak_violations, redact_values
+from .mcp_measure import MEASURE_TOOL, run_measure
+from .mcp_notify import emit_notification, write_jsonrpc
 from .scanner import DEFAULT_FORBIDDEN, scan_repository
 from .verifier import verdict
 
@@ -71,6 +74,7 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["path"],
         },
     },
+    MEASURE_TOOL,
 ]
 
 
@@ -174,7 +178,11 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
                     raise ValueError
                 if any(type(args.get(k, False)) is not bool for k in ("full", "claimed_done")):
                     raise ValueError
-            if name == "patchtally_scan":
+            if name == "patchtally_measure":
+                if not isinstance(args, dict):
+                    raise ValueError
+                data = run_measure(args)
+            elif name == "patchtally_scan":
                 scan = scan_repository(
                     Path(str(args["path"])),
                     base_ref=str(args.get("base_ref") or "HEAD"),
@@ -192,6 +200,15 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
                 }
             elif name == "patchtally_verify":
                 report = _run_verify_tool(args)
+                if _DAEMON_STATE is not None:
+                    root = Path(git(Path(str(args["path"])).resolve(strict=True), "rev-parse", "--show-toplevel").decode("utf-8", "replace").strip())
+                    record_claim(
+                        _DAEMON_STATE,
+                        root,
+                        claimed_done=bool(args.get("claimed_done", False)),
+                        status=str(report["status"]),
+                        fingerprint=fingerprint_repo(root),
+                    )
                 data = report if args.get("full") else {
                     "status": report["status"],
                     "claimed_done": report["claimed_done"],
@@ -242,24 +259,71 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def serve_stdio(stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout) -> None:
-    """Serve MCP requests over newline-delimited JSON-RPC stdio."""
-    for raw_line in stdin:
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            message = json.loads(line)
-        except json.JSONDecodeError:
-            resp = {
-                "jsonrpc": "2.0",
-                "id": None,
-                "error": {"code": -32700, "message": "parse error"},
-            }
-            stdout.write(json.dumps(resp) + "\n")
-            stdout.flush()
-            continue
-        response = handle_request(message)
-        if response is not None:
-            stdout.write(json.dumps(response) + "\n")
-            stdout.flush()
+_DAEMON_STATE: Path | None = None
+
+
+def serve_stdio(
+    stdin: TextIO = sys.stdin,
+    stdout: TextIO = sys.stdout,
+    *,
+    daemon: bool = False,
+    state_dir: Path | None = None,
+    interval_s: float = 0.4,
+) -> None:
+    """Serve MCP requests over newline-delimited JSON-RPC stdio.
+
+    The default mode stays request/response only. Daemon mode additionally
+    watches claimed repositories and pushes verdict notifications in-session.
+    """
+    global _DAEMON_STATE
+    stop_event = None
+    watcher = None
+    if daemon:
+        import threading
+
+        _DAEMON_STATE = Path(state_dir) if state_dir is not None else default_state_dir()
+        _DAEMON_STATE.mkdir(parents=True, exist_ok=True)
+        stop_event = threading.Event()
+
+        def _push(event: dict) -> None:
+            emit_notification(stdout, event)
+
+        watcher = threading.Thread(
+            target=run_daemon,
+            kwargs={
+                "state_dir": _DAEMON_STATE,
+                "interval_s": interval_s,
+                "on_event": _push,
+                "stop_event": stop_event,
+            },
+            name="patchtally-mcp-daemon",
+            daemon=True,
+        )
+        watcher.start()
+    else:
+        _DAEMON_STATE = None
+
+    try:
+        for raw_line in stdin:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError:
+                resp = {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": "parse error"},
+                }
+                write_jsonrpc(stdout, resp)
+                continue
+            response = handle_request(message)
+            if response is not None:
+                write_jsonrpc(stdout, response)
+    finally:
+        if stop_event is not None:
+            stop_event.set()
+        if watcher is not None:
+            watcher.join(timeout=1.0)
+        _DAEMON_STATE = None
