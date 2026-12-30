@@ -1,29 +1,31 @@
-"""Local checks for newly introduced credentials. Findings never store matched text."""
+"""Local checks for newly introduced credentials. Findings never store raw secret values."""
+from __future__ import annotations
+
 import os
 import re
 from pathlib import Path
 from typing import Iterable
 
 from .gitstate import Snapshot, git
+from .secrets import (
+    DEFAULT_ENTROPY,
+    SECRET_PATTERNS,
+    AllowedSecret,
+    EntropyConfig,
+    SecretFinding,
+    redact_secrets,
+    scan_added_lines,
+)
 
-RULES = {
-    "private-key": re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"),
-    "stripe-live-key": re.compile(r"sk_live_[a-zA-Z0-9]{12,}"),
-    "github-token": re.compile(r"(?:gh[pousr]_|github_pat_)[a-zA-Z0-9_]{20,}"),
-    "aws-access-key": re.compile(r"(?:AKIA|ASIA)[A-Z0-9]{16}"),
-    "openai-key": re.compile(r"sk-(?:proj-|svcacct-)?[a-zA-Z0-9_-]{32,}"),
-}
+# Backwards-compatible alias used by existing callers/tests.
+RULES = SECRET_PATTERNS
 HUNK = re.compile(rb"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 DIFF = ("--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-relative",
         "--diff-filter=AMT", "--raw", "-z", "--patch", "-U0")
 
 
 def redact(text: str) -> str:
-    if RULES["private-key"].search(text):
-        return "[private key output redacted]"
-    for rule in RULES.values():
-        text = rule.sub("[redacted]", text)
-    return text
+    return redact_secrets(text)
 
 
 def redact_values(value):
@@ -37,15 +39,20 @@ def redact_values(value):
     return value
 
 
-def _find(path: str, lines: Iterable[tuple[int, bytes]], *, env: bool = True):
+def _find_details(
+    path: str,
+    lines: Iterable[tuple[int, bytes]],
+    *,
+    env: bool = True,
+    entropy: EntropyConfig = DEFAULT_ENTROPY,
+) -> tuple[list[str], list[SecretFinding], list[AllowedSecret]]:
+    violations: list[str] = []
     name = Path(path).name
     if env and (name == ".env" or name.startswith(".env.")) and name not in (".env.example", ".env.sample"):
-        yield f"forbidden: {path}"
-    for number, line in lines:
-        text = line.decode("utf-8", "replace")
-        for rule, pattern in RULES.items():
-            if pattern.search(text):
-                yield f"secret: {path}:{number} ({rule})"
+        violations.append(f"forbidden: {path}")
+    scanned = scan_added_lines(path, lines, entropy=entropy)
+    violations.extend(item.to_violation() for item in scanned.findings)
+    return violations, scanned.findings, scanned.allowed
 
 
 def _added_lines(patch: bytes):
@@ -60,9 +67,16 @@ def _added_lines(patch: bytes):
             number += 1
 
 
-def _diff_findings(data: bytes):
+def _diff_findings_details(
+    data: bytes,
+    *,
+    entropy: EntropyConfig = DEFAULT_ENTROPY,
+) -> tuple[list[str], list[SecretFinding], list[AllowedSecret]]:
+    violations: list[str] = []
+    findings: list[SecretFinding] = []
+    allowed: list[AllowedSecret] = []
     if not data:
-        return
+        return violations, findings, allowed
     # --raw -z supplies exact paths even for quoted, non-ASCII and multiline names.
     header, separator, body = data.partition(b"\0\0")
     fields = header.split(b"\0")
@@ -75,15 +89,40 @@ def _diff_findings(data: bytes):
         patch = next(patches, None)
         if patch is None:
             raise ValueError("Missing Git diff data")
-        yield from _find(os.fsdecode(raw_path), _added_lines(patch))
+        v, f, a = _find_details(os.fsdecode(raw_path), _added_lines(patch), entropy=entropy)
+        violations.extend(v)
+        findings.extend(f)
+        allowed.extend(a)
     if next(patches, None) is not None:
         raise ValueError("Unexpected Git diff data")
+    return violations, findings, allowed
 
 
-def leak_violations(root: Path, snapshot: Snapshot, *, untracked_env: bool = True) -> list[str]:
-    findings = list(_diff_findings(git(root, "diff", *DIFF, snapshot.base, "--")))
+def _diff_findings(data: bytes):
+    violations, _, _ = _diff_findings_details(data)
+    return violations
+
+
+def scan_leaks(
+    root: Path,
+    snapshot: Snapshot,
+    *,
+    untracked_env: bool = True,
+    entropy: EntropyConfig = DEFAULT_ENTROPY,
+) -> tuple[list[str], list[SecretFinding], list[AllowedSecret]]:
+    """Return (violation_strings, structured_findings, allowed_lines)."""
+    violations, findings, allowed = _diff_findings_details(
+        git(root, "diff", *DIFF, snapshot.base, "--"),
+        entropy=entropy,
+    )
     # The index can contain a credential already removed from the working file.
-    findings.extend(_diff_findings(git(root, "diff", "--cached", *DIFF, "HEAD", "--")))
+    v_idx, f_idx, a_idx = _diff_findings_details(
+        git(root, "diff", "--cached", *DIFF, "HEAD", "--"),
+        entropy=entropy,
+    )
+    violations.extend(v_idx)
+    findings.extend(f_idx)
+    allowed.extend(a_idx)
     for path in snapshot.untracked:
         file = root / path
         if not file.is_file() or file.resolve() != file:
@@ -91,8 +130,20 @@ def leak_violations(root: Path, snapshot: Snapshot, *, untracked_env: bool = Tru
         with file.open("rb") as stream:
             binary = b"\0" in stream.peek(8192)[:8192]
             lines = () if binary else enumerate(stream, 1)
-            findings.extend(_find(path, lines, env=untracked_env))
-    return list(dict.fromkeys(findings))
+            v, f, a = _find_details(path, lines, env=untracked_env, entropy=entropy)
+            violations.extend(v)
+            findings.extend(f)
+            allowed.extend(a)
+
+    dedup_violations = list(dict.fromkeys(violations))
+    dedup_findings = list(dict.fromkeys(findings))
+    dedup_allowed = list(dict.fromkeys(allowed))
+    return dedup_violations, dedup_findings, dedup_allowed
+
+
+def leak_violations(root: Path, snapshot: Snapshot, *, untracked_env: bool = True) -> list[str]:
+    violations, _, _ = scan_leaks(root, snapshot, untracked_env=untracked_env)
+    return violations
 
 
 def outgoing_violations(root: Path, updates: Iterable[str]) -> list[str]:

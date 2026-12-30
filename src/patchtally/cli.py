@@ -19,7 +19,7 @@ from .cli_watch import register_watch
 from .console import human_verdict
 from .contract import Task, parse
 from .initialize import generate_policy, install_hook, install_rules, save_policy
-from .leaks import leak_violations, outgoing_violations, redact, redact_values
+from .leaks import outgoing_violations, redact, redact_values, scan_leaks
 from .gitstate import capture, git, link_violations, repo_root, substantive_changes, summarize_untracked_warnings
 from .claims import read_claims
 from .verifier import execute, execute_repo_checks, verdict
@@ -126,7 +126,7 @@ def verify(task: Optional[Path] = typer.Option(None, "--task"),
             eligible = [p for p in eligible if p in set(snapshot.tracked)]
         issues = contract.scope.violations(scope_targets, substantive=eligible)
         issues.extend(link_violations(root, [p for p in scope_targets if not contract.scope.is_ignored(p)]))
-        leaks = leak_violations(root, snapshot)
+        leaks, secret_findings, allowed_secrets = scan_leaks(root, snapshot)
         if pre_push:
             leaks.extend(outgoing_violations(root, sys.stdin))
         issues = list(dict.fromkeys([*issues, *leaks]))
@@ -136,6 +136,8 @@ def verify(task: Optional[Path] = typer.Option(None, "--task"),
                       contract_sha256=sha256(raw).hexdigest(), violations=issues,
                       warnings=warnings,
                       untracked_warning_count=len(active_untracked),
+                      secret_findings=[item.to_dict() for item in secret_findings],
+                      allowed_secrets=[item.to_dict() for item in allowed_secrets],
                       required_checks=[c.id for c in checks],
                       pending_checks=[c.id for c in checks], stage="git_preflight")
         if claims:

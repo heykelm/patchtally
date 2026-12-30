@@ -13,7 +13,7 @@ import yaml
 from .contract import Scope, Task, parse
 from .daemon import default_state_dir, fingerprint_repo, record_claim, run_daemon
 from .gitstate import capture, git, link_violations, substantive_changes, summarize_untracked_warnings
-from .leaks import leak_violations, redact_values
+from .leaks import redact_values, scan_leaks
 from .mcp_measure import MEASURE_TOOL, run_measure
 from .mcp_notify import emit_notification, write_jsonrpc
 from .scanner import DEFAULT_FORBIDDEN, scan_repository
@@ -118,7 +118,7 @@ def _run_verify_tool(args: dict[str, Any]) -> dict[str, Any]:
         untracked_warning_count = len(snapshot.untracked) if separate_untracked else 0
         required = [c["id"] for c in scan.suggested_checks]
 
-    leaks = leak_violations(root, snapshot, untracked_env=not separate_untracked)
+    leaks, secret_findings, allowed_secrets = scan_leaks(root, snapshot, untracked_env=not separate_untracked)
     issues = list(dict.fromkeys([*issues, *leaks]))
     report = {
         "mode": "repo",
@@ -126,6 +126,8 @@ def _run_verify_tool(args: dict[str, Any]) -> dict[str, Any]:
         "violations": issues,
         "warnings": warnings,
         "untracked_warning_count": untracked_warning_count,
+        "secret_findings": [item.to_dict() for item in secret_findings],
+        "allowed_secrets": [item.to_dict() for item in allowed_secrets],
         "required_checks": required,
         "pending_checks": required,
         "changed": snapshot.changed,
@@ -193,6 +195,8 @@ def handle_request(message: dict[str, Any], state_dir: Path | None = None) -> di
                     "untracked_count": len(scan.untracked_files),
                     "scope_violation_count": len(scan.scope_violations),
                     "sensitive_count": scan.sensitive_count,
+                    "secret_count": len(scan.secret_findings),
+                    "allowed_secret_count": len(scan.allowed_secrets),
                     "nested_repo_count": len(scan.nested_repos),
                     "test_path_count": len(scan.test_paths),
                     "recommendations": dict(Counter(r["severity"] for r in scan.recommendations)),
@@ -214,6 +218,8 @@ def handle_request(message: dict[str, Any], state_dir: Path | None = None) -> di
                     "changed_count": len(report["changed"]),
                     "untracked_count": len(report["untracked"]),
                     "scope_violation_count": len(report["violations"]),
+                    "secret_count": len(report.get("secret_findings", [])),
+                    "allowed_secret_count": len(report.get("allowed_secrets", [])),
                     "untracked_warning_count": report.get("untracked_warning_count", len(report.get("warnings", []))),
                     "pending_check_count": len(report["pending_checks"]),
                     "pending_checks": report["pending_checks"],

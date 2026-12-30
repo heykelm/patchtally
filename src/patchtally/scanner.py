@@ -12,7 +12,7 @@ from typing import Any
 
 from .contract import Scope
 from .gitstate import capture, git
-from .leaks import leak_violations, redact_values
+from .leaks import redact_values, scan_leaks
 
 
 DEFAULT_FORBIDDEN = [".env*", "**/.env*", ".github/workflows/**"]
@@ -66,6 +66,8 @@ class ScanResult:
     recommendations: list[dict[str, str]]
     agent_rules_snippet: str
     suggested_yaml: str
+    secret_findings: list[dict[str, Any]]
+    allowed_secrets: list[dict[str, Any]]
     tokens_used: int = 0
 
     def to_dict(self) -> dict[str, Any]:
@@ -441,7 +443,8 @@ def scan_repository(path: Path, *, base_ref: str = "HEAD") -> ScanResult:
     stacks, test_paths, checks = _detect_stacks_and_tests(root)
     forbidden = list(DEFAULT_FORBIDDEN)
     scope = Scope(forbidden=forbidden)
-    violations = list(dict.fromkeys([*scope.violations(snapshot.changed), *leak_violations(root, snapshot)]))
+    leak_list, secret_findings, allowed_secrets = scan_leaks(root, snapshot)
+    violations = list(dict.fromkeys([*scope.violations(snapshot.changed), *leak_list]))
     grouped_untracked = _group_paths(snapshot.untracked)
     nested_repos = _detect_nested_repos(root)
     sensitive_hits, sensitive_count = _detect_sensitive_hits(snapshot.changed)
@@ -472,5 +475,7 @@ def scan_repository(path: Path, *, base_ref: str = "HEAD") -> ScanResult:
         recommendations=recommendations,
         agent_rules_snippet=agent_rules_snippet,
         suggested_yaml=_render_suggested_yaml(forbidden, checks),
+        secret_findings=[item.to_dict() for item in secret_findings],
+        allowed_secrets=[item.to_dict() for item in allowed_secrets],
         tokens_used=0,
     )
