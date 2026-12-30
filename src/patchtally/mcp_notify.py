@@ -16,7 +16,7 @@ def verdict_notification(event: dict[str, Any]) -> dict[str, Any]:
     data = {key: event[key] for key in SAFE_KEYS if key in event}
     data.setdefault("type", "verdict")
     data = redact_values(data)
-    level = "warning" if data.get("status") in {"FALSE_DONE", "REGRESSION", "PARTIAL"} else "info"
+    level = "warning" if data.get("status") in {"FALSE_DONE", "REGRESSION", "PARTIAL", "STALE_CLAIM"} else "info"
     return {
         "jsonrpc": "2.0",
         "method": "notifications/message",

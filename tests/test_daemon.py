@@ -34,6 +34,23 @@ def test_daemon_emits_discrepancy_once(tmp_path: Path) -> None:
     assert poll_once(state) == []
 
 
+def test_daemon_marks_clean_tree_change_as_stale_claim(tmp_path: Path) -> None:
+    repo = _repo(tmp_path / "repo")
+    state = tmp_path / "state"
+    register_repo(state, repo)
+    record_claim(
+        state,
+        repo,
+        claimed_done=True,
+        status="PARTIAL",
+        fingerprint=fingerprint_repo(repo),
+    )
+    (repo / "notes.txt").write_text("later edit\n", encoding="utf-8")
+    events = poll_once(state)
+    assert len(events) == 1
+    assert events[0]["status"] == "STALE_CLAIM"
+
+
 def test_daemon_ignores_unclaimed_repo(tmp_path: Path) -> None:
     repo = _repo(tmp_path / "repo")
     state = tmp_path / "state"

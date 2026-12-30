@@ -145,19 +145,20 @@ def poll_once(state_dir: Path) -> list[dict[str, Any]]:
         try:
             status = _current_status(root, True)
         except (OSError, ValueError):
-            status = "FALSE_DONE"
+            status = "UNVERIFIABLE"
+        # FALSE_DONE stays reserved for a contradicted completion claim.
+        # A later tree change with no such contradiction is a stale claim.
+        if status not in {"FALSE_DONE", "REGRESSION"}:
+            status = "STALE_CLAIM"
         event = {
             "type": "verdict",
             "path": path_str,
             "claimed_done": True,
             "previous_status": claim.get("status"),
-            "status": status if status != "VERIFIED" else "FALSE_DONE",
+            "status": status,
             "reason": "Git tree changed after the agent claimed the task was done.",
             "fingerprint": current,
         }
-        # A changed tree after a done claim is a discrepancy even if preview stays PARTIAL.
-        if status == "VERIFIED":
-            event["status"] = "FALSE_DONE"
         events.append(event)
         with _LOCK:
             state = load_state(state_dir)

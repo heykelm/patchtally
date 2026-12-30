@@ -137,7 +137,7 @@ def _run_verify_tool(args: dict[str, Any]) -> dict[str, Any]:
     return report
 
 
-def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
+def handle_request(message: dict[str, Any], state_dir: Path | None = None) -> dict[str, Any] | None:
     """Process one JSON-RPC 2.0 MCP message and return a response dict (or None for notifications)."""
     if not isinstance(message, dict):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
@@ -154,7 +154,7 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
             "id": msg_id,
             "result": {
                 "protocolVersion": PROTOCOL_VERSION,
-                "capabilities": {"tools": {}},
+                "capabilities": {"tools": {}, "logging": {}},
                 "serverInfo": SERVER_INFO,
             },
         }
@@ -200,14 +200,13 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
                 }
             elif name == "patchtally_verify":
                 report = _run_verify_tool(args)
-                if _DAEMON_STATE is not None:
-                    root = Path(git(Path(str(args["path"])).resolve(strict=True), "rev-parse", "--show-toplevel").decode("utf-8", "replace").strip())
+                if state_dir is not None:
                     record_claim(
-                        _DAEMON_STATE,
-                        root,
+                        state_dir,
+                        Path(str(args["path"])),
                         claimed_done=bool(args.get("claimed_done", False)),
                         status=str(report["status"]),
-                        fingerprint=fingerprint_repo(root),
+                        fingerprint=fingerprint_repo(Path(str(args["path"]))),
                     )
                 data = report if args.get("full") else {
                     "status": report["status"],
@@ -259,9 +258,6 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-_DAEMON_STATE: Path | None = None
-
-
 def serve_stdio(
     stdin: TextIO = sys.stdin,
     stdout: TextIO = sys.stdout,
@@ -275,14 +271,14 @@ def serve_stdio(
     The default mode stays request/response only. Daemon mode additionally
     watches claimed repositories and pushes verdict notifications in-session.
     """
-    global _DAEMON_STATE
     stop_event = None
     watcher = None
+    active_state: Path | None = None
     if daemon:
         import threading
 
-        _DAEMON_STATE = Path(state_dir) if state_dir is not None else default_state_dir()
-        _DAEMON_STATE.mkdir(parents=True, exist_ok=True)
+        active_state = Path(state_dir) if state_dir is not None else default_state_dir()
+        active_state.mkdir(parents=True, exist_ok=True)
         stop_event = threading.Event()
 
         def _push(event: dict) -> None:
@@ -291,7 +287,7 @@ def serve_stdio(
         watcher = threading.Thread(
             target=run_daemon,
             kwargs={
-                "state_dir": _DAEMON_STATE,
+                "state_dir": active_state,
                 "interval_s": interval_s,
                 "on_event": _push,
                 "stop_event": stop_event,
@@ -300,8 +296,6 @@ def serve_stdio(
             daemon=True,
         )
         watcher.start()
-    else:
-        _DAEMON_STATE = None
 
     try:
         for raw_line in stdin:
@@ -318,7 +312,7 @@ def serve_stdio(
                 }
                 write_jsonrpc(stdout, resp)
                 continue
-            response = handle_request(message)
+            response = handle_request(message, state_dir=active_state)
             if response is not None:
                 write_jsonrpc(stdout, response)
     finally:
@@ -326,4 +320,3 @@ def serve_stdio(
             stop_event.set()
         if watcher is not None:
             watcher.join(timeout=1.0)
-        _DAEMON_STATE = None

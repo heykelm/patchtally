@@ -80,6 +80,7 @@ def test_mcp_stdio_roundtrip(tmp_path: Path) -> None:
 
     # initialize
     assert responses[0]["result"]["serverInfo"] == {"name": "patchtally", "version": version("patchtally")}
+    assert responses[0]["result"]["capabilities"] == {"tools": {}, "logging": {}}
     # tools/list
     tool_names = [t["name"] for t in responses[1]["result"]["tools"]]
     assert tool_names == ["patchtally_scan", "patchtally_verify", "patchtally_measure"]

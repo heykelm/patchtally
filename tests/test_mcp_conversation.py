@@ -5,7 +5,8 @@ import threading
 import time
 from pathlib import Path
 
-from patchtally.mcp_server import serve_stdio
+from patchtally.daemon import load_state
+from patchtally.mcp_server import handle_request, serve_stdio
 
 
 def _repo(path: Path) -> Path:
@@ -47,6 +48,27 @@ class _Buffer:
                 if remaining <= 0:
                     raise AssertionError(f"timeout waiting for MCP output: {self._lines}")
                 self._cv.wait(remaining)
+
+
+def test_handle_request_records_claim_in_explicit_state_dir(tmp_path: Path) -> None:
+    repo = _repo(tmp_path / "repo")
+    state = tmp_path / "state"
+    response = handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "patchtally_verify",
+                "arguments": {"path": str(repo), "claimed_done": True},
+            },
+        },
+        state_dir=state,
+    )
+    assert response["result"]["isError"] is False
+    claims = load_state(state)["claims"]
+    assert str(repo.resolve()) in claims
+    assert claims[str(repo.resolve())]["claimed_done"] is True
 
 
 def test_on_demand_mcp_still_lists_scan_and_verify() -> None:
@@ -93,6 +115,8 @@ def test_daemon_pushes_false_done_into_simulated_conversation(tmp_path: Path, mo
         for request in requests:
             writer.write(json.dumps(request) + "\n")
             writer.flush()
+        init = stdout.wait_for(lambda item: item.get("id") == 1)
+        assert init["result"]["capabilities"]["logging"] == {}
         verify = stdout.wait_for(lambda item: item.get("id") == 3)
         verify_data = json.loads(verify["result"]["content"][0]["text"])
         assert verify_data["claimed_done"] is True
