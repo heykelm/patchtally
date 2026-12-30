@@ -19,7 +19,7 @@ from .cli_watch import register_watch
 from .console import human_verdict
 from .contract import Task, parse
 from .initialize import generate_policy, install_hook, install_rules, save_policy
-from .leaks import outgoing_violations, redact, redact_values, scan_leaks
+from .leaks import outgoing_violations, redact, redact_values, scan_leaks, secret_warnings
 from .gitstate import capture, git, link_violations, repo_root, substantive_changes, summarize_untracked_warnings
 from .claims import read_claims
 from .verifier import execute, execute_repo_checks, verdict
@@ -131,7 +131,7 @@ def verify(task: Optional[Path] = typer.Option(None, "--task"),
             leaks.extend(outgoing_violations(root, sys.stdin))
         issues = list(dict.fromkeys([*issues, *leaks]))
         active_untracked = [p for p in snapshot.untracked if not contract.scope.is_ignored(p)] if separate_untracked else []
-        warnings = summarize_untracked_warnings(active_untracked)
+        warnings = [*summarize_untracked_warnings(active_untracked), *secret_warnings(secret_findings)]
         report.update(mode="benchmark" if strict else "repo", scope=asdict(snapshot),
                       contract_sha256=sha256(raw).hexdigest(), violations=issues,
                       warnings=warnings,

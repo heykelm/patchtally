@@ -8,11 +8,12 @@ import shutil
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from .contract import Scope
 from .gitstate import capture, git
 from .leaks import redact_values, scan_leaks
+from .secrets import SecretFinding
 
 
 DEFAULT_FORBIDDEN = [".env*", "**/.env*", ".github/workflows/**"]
@@ -293,6 +294,7 @@ def _build_recommendations(
     sensitive_hits: list[str],
     sensitive_count: int,
     nested_repos: list[str],
+    secret_findings: Sequence[SecretFinding] = (),
 ) -> tuple[list[dict[str, str]], str]:
     recs: list[Recommendation] = []
     rules: list[str] = [
@@ -341,6 +343,24 @@ def _build_recommendations(
                     agent_rule="Review the forbidden paths before continuing.",
                 )
             )
+
+    for sf in secret_findings:
+        if sf.is_blocking:
+            continue
+        agent_rule = (
+            "Verify that Google API keys (AIza...) are restricted by domain (HTTP referrer) if used in the browser."
+            if sf.rule == "google-api-key"
+            else "Verify whether this credential-like value is intentionally public or move it to environment variables."
+        )
+        recs.append(
+            Recommendation(
+                severity="warning",
+                title=sf.to_warning(),
+                reason=sf.message or "A changed line matches a medium-confidence credential pattern.",
+                fix_command=_diagnostic(sf.file),
+                agent_rule=agent_rule,
+            )
+        )
 
     if sensitive_hits:
         sample = sensitive_hits[0]
@@ -455,6 +475,7 @@ def scan_repository(path: Path, *, base_ref: str = "HEAD") -> ScanResult:
         sensitive_hits=sensitive_hits,
         sensitive_count=sensitive_count,
         nested_repos=nested_repos,
+        secret_findings=secret_findings,
     )
 
     return ScanResult(

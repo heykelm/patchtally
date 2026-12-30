@@ -8,7 +8,7 @@ def write(report, output: Path):
     for row in report.get("checks", []):
         base = row["base"]["status"] if row["base"] else "—"
         lines.append(f"    {row['id']}  {base} → {row['candidate']['status']}  ({row['status']})")
-    for key in ("violations", "contradictions", "pending_checks", "error"):
+    for key in ("violations", "warnings", "contradictions", "pending_checks", "error"):
         if report.get(key):
             lines.append(f"    {key} = {json.dumps(report[key], ensure_ascii=False)}")
     write_files(report, output, "\n".join(lines))

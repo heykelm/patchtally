@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from patchtally.cli import app
 from patchtally.mcp_server import handle_request
 from patchtally.secrets import (
+    GOOGLE_API_KEY_MESSAGE,
     EntropyConfig,
     mask_secret,
     scan_added_lines,
@@ -48,32 +49,35 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.mark.parametrize(
-    "line,expected_rule,raw_secret",
+    "line,expected_rule,expected_confidence,raw_secret",
     [
-        (f'AWS = "{"AKIA" + "1234567890ABCDEF"}"', "aws-access-key", "AKIA" + "1234567890ABCDEF"),
-        (f'STRIPE = "{"sk_live_" + "FakeStripeKey1234567890"}"', "stripe-live-key", "sk_live_" + "FakeStripeKey1234567890"),
-        (f'STRIPE_R = "{"rk_live_" + "FakeStripeRKey1234567890"}"', "stripe-live-key", "rk_live_" + "FakeStripeRKey1234567890"),
-        (f'GH = "{"ghp_" + "FakeGitHubToken1234567890abcdef"}"', "github-token", "ghp_" + "FakeGitHubToken1234567890abcdef"),
-        (f'GHO = "{"gho_" + "FakeGitHubOAuth1234567890abcdef"}"', "github-token", "gho_" + "FakeGitHubOAuth1234567890abcdef"),
-        (f'GHP = "{"github_pat_" + "FakeFineGrained1234567890abcdef"}"', "github-token", "github_pat_" + "FakeFineGrained1234567890abcdef"),
-        (f'RESEND = "{"re_" + "FakeResendApiKey1234567890ab"}"', "resend-api-key", "re_" + "FakeResendApiKey1234567890ab"),
-        (f'GOOGLE = "{"AIza" + "SyFakeGoogleApiKey12345678901234567"}"', "google-api-key", "AIza" + "SyFakeGoogleApiKey12345678901234567"),
-        (f'SLACK = "{"xoxb-" + "1234567890-1234567890-FakeSlack"}"', "slack-token", "xoxb-" + "1234567890-1234567890-FakeSlack"),
-        ("-----BEGIN " + "RSA PRIVATE KEY-----", "private-key", "-----BEGIN " + "RSA PRIVATE KEY-----"),
-        (f'JWT = "{_fake_jwt("authenticated")}"', "jwt", _fake_jwt("authenticated")),
-        (f'SB = "{_fake_jwt("service_role")}"', "supabase-service-role-key", _fake_jwt("service_role")),
-        (f'SB2 = "{"sb_secret_" + "FakeSupabaseSecretKey123456"}"', "supabase-service-role-key", "sb_secret_" + "FakeSupabaseSecretKey123456"),
+        (f'AWS = "{"AKIA" + "1234567890ABCDEF"}"', "aws-access-key", "high", "AKIA" + "1234567890ABCDEF"),
+        (f'STRIPE = "{"sk_live_" + "FakeStripeKey1234567890"}"', "stripe-live-key", "high", "sk_live_" + "FakeStripeKey1234567890"),
+        (f'STRIPE_R = "{"rk_live_" + "FakeStripeRKey1234567890"}"', "stripe-live-key", "high", "rk_live_" + "FakeStripeRKey1234567890"),
+        (f'GH = "{"ghp_" + "FakeGitHubToken1234567890abcdef"}"', "github-token", "high", "ghp_" + "FakeGitHubToken1234567890abcdef"),
+        (f'GHO = "{"gho_" + "FakeGitHubOAuth1234567890abcdef"}"', "github-token", "high", "gho_" + "FakeGitHubOAuth1234567890abcdef"),
+        (f'GHP = "{"github_pat_" + "FakeFineGrained1234567890abcdef"}"', "github-token", "high", "github_pat_" + "FakeFineGrained1234567890abcdef"),
+        (f'RESEND = "{"re_" + "FakeResendApiKey1234567890ab"}"', "resend-api-key", "high", "re_" + "FakeResendApiKey1234567890ab"),
+        (f'GOOGLE = "{"AIza" + "SyFakeGoogleApiKey12345678901234567"}"', "google-api-key", "medium", "AIza" + "SyFakeGoogleApiKey12345678901234567"),
+        (f'SLACK = "{"xoxb-" + "1234567890-1234567890-FakeSlack"}"', "slack-token", "high", "xoxb-" + "1234567890-1234567890-FakeSlack"),
+        ("-----BEGIN " + "RSA PRIVATE KEY-----", "private-key", "high", "-----BEGIN " + "RSA PRIVATE KEY-----"),
+        (f'JWT = "{_fake_jwt("authenticated")}"', "jwt", "high", _fake_jwt("authenticated")),
+        (f'SB = "{_fake_jwt("service_role")}"', "supabase-service-role-key", "high", _fake_jwt("service_role")),
+        (f'SB2 = "{"sb_secret_" + "FakeSupabaseSecretKey123456"}"', "supabase-service-role-key", "high", "sb_secret_" + "FakeSupabaseSecretKey123456"),
         (
             'DATABASE_URL = "postgres://appuser:' + "SuPerS3cr3tP4ss!" + '@db.example.local:5432/app"',
             "database-url-with-password",
+            "high",
             "SuPerS3cr3tP4ss!",
         ),
     ],
 )
-def test_pattern_rules_true_positives_and_masking(line: str, expected_rule: str, raw_secret: str) -> None:
+def test_pattern_rules_true_positives_and_masking(
+    line: str, expected_rule: str, expected_confidence: str, raw_secret: str
+) -> None:
     findings, allowed = scan_line("src/config.py", 12, line)
     assert allowed == []
-    assert any(f.rule == expected_rule and f.confidence == "high" for f in findings)
+    assert any(f.rule == expected_rule and f.confidence == expected_confidence for f in findings)
     finding = next(f for f in findings if f.rule == expected_rule)
     assert finding.file == "src/config.py"
     assert finding.line == 12
@@ -205,3 +209,90 @@ def test_secret_blocks_verify_and_never_leaks_full_value(repo: Path) -> None:
     compact = json.loads(mcp_scan["result"]["content"][0]["text"])
     assert compact["secret_count"] == 1
     assert secret not in json.dumps(compact)
+
+
+def test_google_api_key_is_medium_warning_and_does_not_block_verify(repo: Path) -> None:
+    maps_key = "AIza" + "SyPublicBrowserMapsKey1234567890123"
+    (repo / "maps.ts").write_text(
+        f'export const NEXT_PUBLIC_GOOGLE_MAPS_KEY = "{maps_key}";\n',
+        encoding="utf-8",
+    )
+
+    # Scan succeeds (even with --fail-on critical), signals medium finding + domain restriction warning.
+    for scan_args in (["scan", "--json"], ["scan", "--fail-on", "critical", "--json"]):
+        res_scan = runner.invoke(app, scan_args)
+        assert res_scan.exit_code == 0
+        assert maps_key not in res_scan.output
+        scan_data = json.loads(res_scan.stdout)
+        assert scan_data["scope_violations"] == []
+        assert scan_data["secret_findings"] == [{
+            "file": "maps.ts",
+            "line": 1,
+            "rule": "google-api-key",
+            "confidence": "medium",
+            "masked_value": mask_secret(maps_key),
+            "message": GOOGLE_API_KEY_MESSAGE,
+        }]
+        assert any(
+            rec["severity"] == "warning"
+            and "google-api-key" in rec["title"]
+            and "domain" in rec["reason"].lower()
+            for rec in scan_data["recommendations"]
+        )
+
+    res_scan_human = runner.invoke(app, ["scan"])
+    assert res_scan_human.exit_code == 0
+    assert maps_key not in res_scan_human.output
+    assert "[WARNING]" in res_scan_human.stdout
+    assert "domain" in res_scan_human.stdout.lower()
+
+    # Verify runs checks and reaches VERIFIED without being blocked by the medium finding.
+    res_verify = runner.invoke(app, ["verify", "--json", "--claimed-done"])
+    assert res_verify.exit_code == 0
+    assert maps_key not in res_verify.output
+    verify_data = json.loads(res_verify.stdout)
+    assert verify_data["status"] == "VERIFIED"
+    assert verify_data["violations"] == []
+    assert any(
+        "google-api-key" in w and "domain" in w.lower()
+        for w in verify_data["warnings"]
+    )
+    assert verify_data["secret_findings"] == [{
+        "file": "maps.ts",
+        "line": 1,
+        "rule": "google-api-key",
+        "confidence": "medium",
+        "masked_value": mask_secret(maps_key),
+        "message": GOOGLE_API_KEY_MESSAGE,
+    }]
+
+    res_verify_human = runner.invoke(app, ["verify", "--human"])
+    assert res_verify_human.exit_code == 0
+    assert maps_key not in res_verify_human.output
+    assert "VERIFIED" in res_verify_human.stdout
+    assert "Warning:" in res_verify_human.stdout
+    assert "domain" in res_verify_human.stdout.lower()
+
+    # MCP surfaces report 0 scope violations, 1 secret finding, and non-blocking warning details.
+    mcp_scan = handle_request({
+        "jsonrpc": "2.0",
+        "id": 10,
+        "method": "tools/call",
+        "params": {"name": "patchtally_scan", "arguments": {"path": str(repo), "full": False}},
+    })
+    compact_scan = json.loads(mcp_scan["result"]["content"][0]["text"])
+    assert compact_scan["scope_violation_count"] == 0
+    assert compact_scan["secret_count"] == 1
+    assert maps_key not in json.dumps(compact_scan)
+
+    mcp_verify = handle_request({
+        "jsonrpc": "2.0",
+        "id": 11,
+        "method": "tools/call",
+        "params": {"name": "patchtally_verify", "arguments": {"path": str(repo), "claimed_done": True, "full": True}},
+    })
+    full_verify = json.loads(mcp_verify["result"]["content"][0]["text"])
+    assert full_verify["violations"] == []
+    assert full_verify["status"] != "FALSE_DONE"
+    assert any("google-api-key" in w and "domain" in w.lower() for w in full_verify["warnings"])
+    assert maps_key not in json.dumps(full_verify)

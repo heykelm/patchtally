@@ -51,7 +51,7 @@ def _find_details(
     if env and (name == ".env" or name.startswith(".env.")) and name not in (".env.example", ".env.sample"):
         violations.append(f"forbidden: {path}")
     scanned = scan_added_lines(path, lines, entropy=entropy)
-    violations.extend(item.to_violation() for item in scanned.findings)
+    violations.extend(item.to_violation() for item in scanned.findings if item.is_blocking)
     return violations, scanned.findings, scanned.allowed
 
 
@@ -139,6 +139,11 @@ def scan_leaks(
     dedup_findings = list(dict.fromkeys(findings))
     dedup_allowed = list(dict.fromkeys(allowed))
     return dedup_violations, dedup_findings, dedup_allowed
+
+
+def secret_warnings(findings: Iterable[SecretFinding]) -> list[str]:
+    """Return warning strings for non-blocking (medium-confidence) secret findings."""
+    return list(dict.fromkeys(item.to_warning() for item in findings if not item.is_blocking))
 
 
 def leak_violations(root: Path, snapshot: Snapshot, *, untracked_env: bool = True) -> list[str]:

@@ -67,7 +67,7 @@ _PLACEHOLDER_MARKERS = (
     "sample",
 )
 
-# Priority 1: high-confidence pattern rules (ordered so specific rules run cleanly).
+# Priority 1: pattern rules (ordered so specific rules run cleanly).
 SECRET_PATTERNS: dict[str, re.Pattern[str]] = {
     "private-key": re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"),
     "aws-access-key": re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
@@ -106,6 +106,10 @@ class EntropyConfig:
 
 DEFAULT_ENTROPY = EntropyConfig()
 
+GOOGLE_API_KEY_MESSAGE = (
+    "Google API key detected; verify that this key is restricted by domain (HTTP referrer) before shipping."
+)
+
 
 @dataclass(frozen=True)
 class SecretFinding:
@@ -116,12 +120,24 @@ class SecretFinding:
     rule: str
     confidence: Literal["high", "medium"]
     masked_value: str
+    message: str | None = None
+
+    @property
+    def is_blocking(self) -> bool:
+        return self.confidence == "high"
 
     def to_violation(self) -> str:
         return f"secret: {self.file}:{self.line} ({self.rule})"
 
+    def to_warning(self) -> str:
+        base = self.to_violation()
+        return f"{base} — {self.message}" if self.message else base
+
     def to_dict(self) -> dict[str, object]:
-        return asdict(self)
+        data = asdict(self)
+        if self.message is None:
+            data.pop("message", None)
+        return data
 
 
 @dataclass(frozen=True)
@@ -236,7 +252,7 @@ def scan_line(
     *,
     entropy: EntropyConfig = DEFAULT_ENTROPY,
 ) -> tuple[list[SecretFinding], list[AllowedSecret]]:
-    """Scan a single added line for high-confidence patterns and keyword+entropy secrets."""
+    """Scan a single added line for pattern rules and keyword+entropy secrets."""
     if "\x00" in raw_line:
         return [], []
     # Strip embedded base64 data:image URIs so they never trigger false positives.
@@ -247,7 +263,14 @@ def scan_line(
     allowed: list[AllowedSecret] = []
     matched_spans: list[tuple[int, int]] = []
 
-    def _record(rule: str, confidence: Literal["high", "medium"], value: str, span: tuple[int, int]) -> None:
+    def _record(
+        rule: str,
+        confidence: Literal["high", "medium"],
+        value: str,
+        span: tuple[int, int],
+        *,
+        message: str | None = None,
+    ) -> None:
         matched_spans.append(span)
         if is_allowed:
             allowed.append(AllowedSecret(file=file, line=line_number, rule=rule))
@@ -259,10 +282,11 @@ def scan_line(
                     rule=rule,
                     confidence=confidence,
                     masked_value=mask_secret(value),
+                    message=message,
                 )
             )
 
-    # Priority 1: high-confidence pattern rules.
+    # Priority 1: pattern rules.
     for rule, pattern in SECRET_PATTERNS.items():
         for match in pattern.finditer(text):
             # Avoid double-reporting an OpenAI-style key already matched by Stripe/etc.
@@ -284,6 +308,8 @@ def scan_line(
                     _record("supabase-service-role-key", "high", raw_match, match.span())
                 else:
                     _record("jwt", "high", raw_match, match.span())
+            elif rule == "google-api-key":
+                _record(rule, "medium", raw_match, match.span(), message=GOOGLE_API_KEY_MESSAGE)
             else:
                 _record(rule, "high", raw_match, match.span())
 

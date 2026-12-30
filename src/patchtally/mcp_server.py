@@ -13,7 +13,7 @@ import yaml
 from .contract import Scope, Task, parse
 from .daemon import default_state_dir, fingerprint_repo, record_claim, run_daemon
 from .gitstate import capture, git, link_violations, substantive_changes, summarize_untracked_warnings
-from .leaks import redact_values, scan_leaks
+from .leaks import redact_values, scan_leaks, secret_warnings
 from .mcp_measure import MEASURE_TOOL, run_measure
 from .mcp_notify import emit_notification, write_jsonrpc
 from .scanner import DEFAULT_FORBIDDEN, scan_repository
@@ -120,6 +120,7 @@ def _run_verify_tool(args: dict[str, Any]) -> dict[str, Any]:
 
     leaks, secret_findings, allowed_secrets = scan_leaks(root, snapshot, untracked_env=not separate_untracked)
     issues = list(dict.fromkeys([*issues, *leaks]))
+    warnings = [*warnings, *secret_warnings(secret_findings)]
     report = {
         "mode": "repo",
         "claimed_done": claimed_done,
